@@ -75,7 +75,7 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0-alpine AS runtime
 # tzdata: IANA time zones, so TZ sets the server's zone and a person's chosen zone
 # (Settings → Profile) resolves — without it every zone quietly reads as UTC.
 # nodejs: runs the bundled collab engine (live editing) as a child of the API.
-RUN apk add --no-cache icu-libs su-exec shadow tzdata nodejs
+RUN apk upgrade --no-cache && apk add --no-cache icu-libs su-exec shadow tzdata nodejs
 ENV DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false
 
 WORKDIR /app
