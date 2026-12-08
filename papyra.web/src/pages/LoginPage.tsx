@@ -10,6 +10,7 @@ import './AuthForm.css';
 
 import BusyButton from '../components/BusyButton';
 import { withBase } from '../lib/basePath';
+import T from '../i18n/T';
 /** What /api/auth/providers says to show (see SsoSettings). */
 interface SsoOptions {
   display: 'buttons' | 'icons';
@@ -42,6 +43,7 @@ export default function LoginPage() {
     return null;
   });
   const [busy, setBusy] = useState(false);
+  const [cookieHint, setCookieHint] = useState(false);
   // Whether an SSO button belongs on this screen (server tells us if OIDC is on).
   const [sso, setSso] = useState<SsoOptions | null>(null);
 
@@ -77,7 +79,15 @@ export default function LoginPage() {
   // Passkeys need the WebAuthn API and a secure context (HTTPS or localhost).
   const canPasskey = isWebAuthnAvailable();
 
-  function signedIn(user: unknown) {
+  async function signedIn(user: unknown) {
+    if (!window.isSecureContext) {
+      const me = await fetch('/api/auth/me', { cache: 'no-store' }).catch(() => null);
+      if (me?.status === 401) {
+        setStep2(null);
+        setCookieHint(true);
+        return;
+      }
+    }
     // Seed the auth cache from the login response so RequireAuth sees an authed
     // session immediately instead of bouncing on the stale 'login' snapshot.
     queryClient.setQueryData(['auth'], { state: 'authed', user });
@@ -88,7 +98,7 @@ export default function LoginPage() {
   // passkeys aren't discoverable, so the account is named first; the server
   // answers the same for any name, and the device decides.
   async function passkeySignIn() {
-    setError(null);
+    setError(null); setCookieHint(false);
     const name = username.trim();
     if (!name) {
       setError('Enter your username, then use your passkey.');
@@ -121,7 +131,7 @@ export default function LoginPage() {
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) { setError(data?.error ?? 'That passkey didn’t work.'); return; }
-      signedIn(data);
+      await signedIn(data);
     } catch {
       setError('Couldn’t reach the server.');
     } finally {
@@ -138,7 +148,7 @@ export default function LoginPage() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    setError(null);
+    setError(null); setCookieHint(false);
     setBusy(true);
     try {
       const res = await fetch('/api/auth/login', {
@@ -158,7 +168,7 @@ export default function LoginPage() {
         setCode('');
         return;
       }
-      signedIn(data);
+      await signedIn(data);
     } catch {
       setError('Couldn’t reach the server.');
     } finally {
@@ -169,7 +179,7 @@ export default function LoginPage() {
   async function submitCode(e: React.FormEvent) {
     e.preventDefault();
     if (!step2) return;
-    setError(null);
+    setError(null); setCookieHint(false);
     setBusy(true);
     try {
       const res = await fetch('/api/auth/login/2fa', {
@@ -185,7 +195,7 @@ export default function LoginPage() {
         setCode('');
         return;
       }
-      signedIn(data);
+      await signedIn(data);
     } catch {
       setError('Couldn’t reach the server.');
     } finally {
@@ -210,7 +220,7 @@ export default function LoginPage() {
           <BusyButton className="auth__submit" type="submit" disabled={code.length !== 6} busy={busy} busyLabel="Checking…">
             Sign in
           </BusyButton>
-          <button type="button" className="auth__link" onClick={() => { setStep2(null); setError(null); }}>
+          <button type="button" className="auth__link" onClick={() => { setStep2(null); setError(null); setCookieHint(false); }}>
             <ArrowLeft size={12} aria-hidden="true" /> Back
           </button>
         </form>
@@ -225,6 +235,11 @@ export default function LoginPage() {
         <p className="auth__tagline">Sign in to your Papyra vault.</p>
 
         {error && <p className="auth__error" role="alert">{error}</p>}
+        {cookieHint && (
+          <p className="auth__error" role="alert">
+            <T k="login.cookieNotKept" components={{ link: <a href="https://papyra.app/docs/troubleshooting/#signing-in-bounces-me-straight-back-to-the-login-screen" target="_blank" rel="noreferrer" /> }} />
+          </p>
+        )}
 
         <label className="auth__field">
           Username

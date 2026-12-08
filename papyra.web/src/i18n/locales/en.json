@@ -119,5 +119,6 @@
   "setup.password.hint": "At least 8 characters. It also opens your encrypted backups.",
   "shared.empty.body": "When someone on this server shares a note with you, it shows up here — and on your Notes page too — with who shared it, when, and whether you can edit it.",
   "error.panel.hint": "If this keeps happening, send the copied details to whoever runs this server.",
-  "settings.sso.unreachable": "Couldn’t reach this server."
+  "settings.sso.unreachable": "Couldn’t reach this server.",
+  "login.cookieNotKept": "You’re signed in, but this browser won’t keep the session on a plain http address. Open Papyra over https or at localhost. <link>More on this</link>"
 }

@@ -34,6 +34,9 @@ trivy() { docker run "${docker_args[@]}" "$TRIVY_IMAGE" "$@"; }
 
 trivy "$KIND" "${scan_args[@]}" --format json --output /out/report.json "$subject"
 trivy convert --format table --output /out/report.txt /out/report.json
+if [ ! -s "$OUT/report.txt" ]; then
+  echo "No vulnerabilities found." > "$OUT/report.txt"
+fi
 trivy "$KIND" "${scan_args[@]}" --format cyclonedx --output /out/sbom.cdx.json "$subject"
 
 if command -v sudo >/dev/null 2>&1; then

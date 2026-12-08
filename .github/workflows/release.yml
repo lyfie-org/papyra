@@ -238,6 +238,7 @@ jobs:
           cp "$SCAN_DIR/sbom.cdx.json" "$ASSETS/papyra-$TAG-sbom.cdx.json"
           cp "$GRYPE_DIR/report.txt" "$ASSETS/papyra-$TAG-grype-report.txt"
           cp "$GRYPE_DIR/report.json" "$ASSETS/papyra-$TAG-grype-report.json"
+          find "$ASSETS" -type f -empty -delete
           gh release create "$TAG" \
             --title "$TAG" \
             --notes-file RELEASE_NOTES.md \

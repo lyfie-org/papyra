@@ -160,6 +160,12 @@ export const PLANS: Plan[] = [
     when: 'Summer 2027',
   },
   {
+    icon: 'layers',
+    title: 'Your own look',
+    text: 'One box in the admin settings for custom CSS: colours, fonts and the logo, in your server’s own style. The small “Powered by Papyra” credit stays.',
+    when: 'Summer 2027',
+  },
+  {
     icon: 'smartphone',
     title: 'Mobile app',
     text: 'Android first, then iOS: widgets, a share sheet, quick capture and reliable offline use, alongside the web app.',
