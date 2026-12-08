@@ -30,7 +30,7 @@ Whether an issue is claimed is shown by its **assignee**, not a label.
      `good first issue` if it's small.
 3. **Claimed.** A contributor comments `/take`: they're assigned and `help wanted` is
    dropped. `/untake` reverses it. If a claim goes quiet for a few weeks, ask, then unassign.
-4. **Pull request** to `development`, title `type(scope): summary` (checked by CI).
+4. **Pull request** to `development`, title `type(scope): summary`.
    Merge when CI is green and you've read the change.
 5. **Closed** by `Closes #n` in the PR.
 
