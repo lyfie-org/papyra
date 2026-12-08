@@ -10,6 +10,21 @@ release that remains.
 
 <!-- new releases are inserted directly below this line -->
 
+## [1.2.1] - 2026-12-08
+
+- ci: remove the PR title check (a03f1af)
+- fix(docker): upgrade Alpine packages in the runtime image (89eb838)
+- fix(deps): clear 13 security advisories (react-router, cross-spawn, minimatch, ws, terser) (a4b7f54)
+- chore(ci): turn off Dependabot version updates (04e154c)
+- docs(release): v1.2.1 notes; record base-path verification (8118e23)
+- chore(deps): bump ws from 7.5.11 to 7.5.14 (5201891)
+- chore(deps): bump amannn/action-semantic-pull-request (9aa318d)
+- chore: ci test fix (b7d39ca)
+- ci: Trivy and Grype scans on dev builds, releases and weekly (acb67f0)
+- feat: serve Papyra under a path with PAPYRA_BASE_PATH (0866a1a)
+- chore(deps): bump the actions group across 2 directories with 4 updates (9c2bcde)
+- chore(deps): bump astro from 7.4.4 to 7.4.7 (c7b1193)
+
 ## [1.2.0] - 2026-11-12
 
 - feat(ui): top progress line only when nothing else shows progress (59cebc5)
