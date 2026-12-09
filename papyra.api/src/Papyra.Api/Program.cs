@@ -107,6 +107,7 @@ builder.Services.TryAddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<JournalSettings>();
 builder.Services.AddSingleton<JournalTemplates>();
 builder.Services.AddSingleton<JournalService>();
+builder.Services.AddSingleton<TodoDueIndex>();
 
 // ── Reactive observer: keep the in-memory vault in sync with the .md files ────
 builder.Services.AddMemoryCache();
@@ -7551,6 +7552,7 @@ app.MapJournal();
 app.MapJournalExport();
 app.MapUpdates();
 app.MapChecklist();
+app.MapTodos();
 app.MapFallback("{*path:nonfile}", async (HttpContext context) =>
 {
     if (!await appShell.TryServeIndexAsync(context)) context.Response.StatusCode = StatusCodes.Status404NotFound;
