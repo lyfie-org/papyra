@@ -69,6 +69,11 @@ public static class NotificationCatalog
     // Your journal.
     public const string JournalReminder = "journal.reminder";
 
+    // Your to-dos.
+    public const string TodoDueToday = "todo.due_today";
+    public const string TodoOverdue = "todo.overdue";
+    public const string TodoDueNow = "todo.due_now";
+
     // Other people.
     public const string Mention = "collab.mention";
     public const string Shared = "collab.shared";
@@ -125,6 +130,13 @@ public static class NotificationCatalog
         new(JournalReminder, "journal", "Journal reminder",
             "A nudge at the time you chose, if today's journal page is still blank."),
 
+        new(TodoDueToday, "todo", "To-dos due today",
+            "A morning summary of the items on your to-do lists that are due today."),
+        new(TodoOverdue, "todo", "Overdue to-dos",
+            "Once, the day after an item's due date passes without it being ticked.", DefaultOn: false),
+        new(TodoDueNow, "todo", "To-dos due now",
+            "At the time you gave an item (⏰ 14:30), if it is still open."),
+
         new(Mention, "collab", "Mentions",
             "Someone @mentions you in one of their notes."),
         new(Shared, "collab", "Shared with you",
@@ -147,6 +159,7 @@ public static class NotificationCatalog
         ["security"] = "Security & account",
         ["data"] = "Your notes & backups",
         ["journal"] = "Your journal",
+        ["todo"] = "Your to-dos",
         ["collab"] = "Other people",
         ["admin"] = "Running this Papyra",
     };

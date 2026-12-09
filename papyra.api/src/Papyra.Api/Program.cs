@@ -108,6 +108,10 @@ builder.Services.AddSingleton<JournalSettings>();
 builder.Services.AddSingleton<JournalTemplates>();
 builder.Services.AddSingleton<JournalService>();
 builder.Services.AddSingleton<TodoDueIndex>();
+builder.Services.AddSingleton<TodoSettings>();
+builder.Services.AddSingleton<ReminderLedger>();
+builder.Services.AddSingleton<ITodoReminderSink, EmailTodoReminderSink>();
+builder.Services.AddSingleton<TodoReminderService>();
 
 // ── Reactive observer: keep the in-memory vault in sync with the .md files ────
 builder.Services.AddMemoryCache();
@@ -194,6 +198,7 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<OrphanPruneService
 // Permanently purges trashed notes once they outlive the retention window.
 builder.Services.AddHostedService<TrashPurgeService>();
 builder.Services.AddHostedService<JournalReminderJob>();
+builder.Services.AddHostedService<TodoReminderJob>();
 // Daily search rebuild — the safety net under live indexing (see SearchRebuildJob).
 builder.Services.AddHostedService<SearchRebuildJob>();
 // Readable file names for notes still stored under an id (see NoteFileNamingJob).

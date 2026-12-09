@@ -16,6 +16,24 @@ public static class TodoEndpoints
         var g = app.MapGroup("/api/todos").RequireAuthorization().WithTags("To Do");
         g.MapGet("/due", Due).WithSummary("To-do items that have a due date")
             .WithDescription("Open items (add done=true for ticked ones) from the person's own to-do lists whose line ends in 📅 YYYY-MM-DD, soonest first. from and to (yyyy-MM-dd, both inclusive, both optional) bound the range; today is the person's today. Locked, archived and trashed lists are left out.");
+        g.MapGet("/settings", ReadSettings).WithSummary("To-do reminder settings")
+            .WithDescription("digestTime: when the morning summary of to-dos due today is sent (HH:mm, the person's own time zone).");
+        g.MapPut("/settings", WriteSettings).WithSummary("Change the morning summary time")
+            .WithDescription("{ digestTime: \"HH:mm\" }. 422 invalid for anything else. The person's own; API keys are refused.");
+    }
+
+    public sealed record TodoSettingsWrite(string? DigestTime);
+
+    private static IResult ReadSettings(ClaimsPrincipal user, TodoSettings settings) =>
+        Results.Ok(settings.Read(user.FindFirstValue(ClaimTypes.NameIdentifier)!));
+
+    private static IResult WriteSettings(TodoSettingsWrite body, ClaimsPrincipal user, TodoSettings settings)
+    {
+        if (user.Identity?.AuthenticationType == "ApiKey")
+            return Results.Json(new { error = "Reminder settings are the person's own.", code = "key_forbidden" }, statusCode: StatusCodes.Status403Forbidden);
+        if (!TodoSettings.TryTime(body.DigestTime, out var time))
+            return Results.UnprocessableEntity(new { error = "digestTime must be a time like 08:00.", code = "invalid" });
+        return Results.Ok(settings.Write(user.FindFirstValue(ClaimTypes.NameIdentifier)!, new TodoPrefs { DigestTime = time }));
     }
 
     private static bool TryDay(string? raw, out DateOnly day) =>
