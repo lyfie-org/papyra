@@ -29,6 +29,89 @@ public sealed class ChecklistTests
         Assert.Equal([0, 1, 2, 3, 4], items.Select(i => i.Index));
     }
 
+    [Theory]
+    [InlineData("- [ ] Renew passport 📅 2026-11-05", "Renew passport", "2026-11-05", null)]
+    [InlineData("- [ ] Call the bank 📅 2026-11-05 ⏰ 14:30", "Call the bank", "2026-11-05", "14:30")]
+    [InlineData("- [x] Call the bank 📅 2026-11-05 ⏰ 14:30 ^ab12cd34", "Call the bank", "2026-11-05", "14:30")]
+    [InlineData("- [ ] Call the bank 📅 2026-11-05 ^ab12cd34", "Call the bank", "2026-11-05", null)]
+    [InlineData("- [ ] Pay rent   📅   2026-02-28  ⏰  09:05  ", "Pay rent", "2026-02-28", "09:05")]
+    [InlineData("- [ ] Leap day 📅 2028-02-29", "Leap day", "2028-02-29", null)]
+    [InlineData("- [ ] Midnight 📅 2026-01-01 ⏰ 00:00", "Midnight", "2026-01-01", "00:00")]
+    [InlineData("- [ ] Emoji form ⏰️ 📅️ 2026-11-05", "Emoji form ⏰️", "2026-11-05", null)]
+    [InlineData("- [ ] No such day 📅 2026-02-30", "No such day 📅 2026-02-30", null, null)]
+    [InlineData("- [ ] Leap year only 📅 2027-02-29", "Leap year only 📅 2027-02-29", null, null)]
+    [InlineData("- [ ] Month 13 📅 2026-13-01", "Month 13 📅 2026-13-01", null, null)]
+    [InlineData("- [ ] Bad time 📅 2026-11-05 ⏰ 25:00", "Bad time 📅 2026-11-05 ⏰ 25:00", null, null)]
+    [InlineData("- [ ] Bad minutes 📅 2026-11-05 ⏰ 12:60", "Bad minutes 📅 2026-11-05 ⏰ 12:60", null, null)]
+    [InlineData("- [ ] Time alone ⏰ 14:30", "Time alone ⏰ 14:30", null, null)]
+    [InlineData("- [ ] Short 📅 2026-1-5", "Short 📅 2026-1-5", null, null)]
+    [InlineData("- [ ] Token first 📅 2026-11-05 and then words", "Token first 📅 2026-11-05 and then words", null, null)]
+    [InlineData("- [ ] 📅 2026-11-05", "📅 2026-11-05", null, null)]
+    [InlineData("- [ ] Plain item", "Plain item", null, null)]
+    public void Parse_ReadsTheDueToken_OnlyAtTheEndOfTheLine_AndOnlyWhenItIsARealDate(string line, string text, string? due, string? time)
+    {
+        var item = Assert.Single(Checklist.Parse(line));
+        Assert.Equal(text, item.Text);
+        Assert.Equal(due, item.Due);
+        Assert.Equal(time, item.DueTime);
+    }
+
+    [Fact]
+    public void Parse_DueTokens_AcrossNestingFencesAndCrlf()
+    {
+        var body = "- [ ] a 📅 2026-11-05\r\n  - [x] b 📅 2026-11-06 ⏰ 08:00\r\n\r\n```\r\n- [ ] c 📅 2026-11-07\r\n```\r\n\r\n* [ ] d";
+        var items = Checklist.Parse(body);
+        Assert.Equal(["a", "b", "d"], items.Select(i => i.Text));
+        Assert.Equal(["2026-11-05", "2026-11-06", null], items.Select(i => i.Due));
+        Assert.Equal([null, "08:00", null], items.Select(i => i.DueTime));
+    }
+
+    [Fact]
+    public void Render_KeepsTheDueToken_SoTheEmbedShowsIt()
+    {
+        Assert.Equal("- [ ] milk 📅 2026-11-05\n- [x] bread 📅 2026-11-06 ⏰ 08:00\n- [ ] eggs",
+            Checklist.Render("- [ ] milk 📅 2026-11-05\n- [X] bread  📅 2026-11-06  ⏰ 08:00 ^k1\n- [ ] eggs"));
+    }
+
+    [Fact]
+    public void Set_TicksAndUnticks_WithoutTouchingTheDueToken()
+    {
+        var body = "- [ ] Call the bank 📅 2026-11-05 ⏰ 14:30 ^ab12cd34\r\n- [ ] Renew passport 📅 2026-11-05";
+        var (status, ticked) = Checklist.Set(body, 0, "Call the bank", true);
+        Assert.Equal(Checklist.TickStatus.Changed, status);
+        Assert.Equal("- [x] Call the bank 📅 2026-11-05 ⏰ 14:30 ^ab12cd34\r\n- [ ] Renew passport 📅 2026-11-05", ticked);
+
+        var (_, back) = Checklist.Set(ticked, 0, "Call the bank", false);
+        Assert.Equal(body, back);
+
+        var (found, byText) = Checklist.Set(body, 7, "Renew passport", true);
+        Assert.Equal(Checklist.TickStatus.Changed, found);
+        Assert.EndsWith("- [x] Renew passport 📅 2026-11-05", byText);
+    }
+
+    [Fact]
+    public void Set_StillFindsTheItem_WhenTheCallerSendsTheTextWithItsToken()
+    {
+        var (status, next) = Checklist.Set("- [ ] milk 📅 2026-11-05", 0, "milk 📅 2026-11-05", true);
+        Assert.Equal(Checklist.TickStatus.Changed, status);
+        Assert.Equal("- [x] milk 📅 2026-11-05", next);
+    }
+
+    [Fact]
+    public Task TheChecklistRoute_SendsDueAndDueTime() => WithAppAsync(async app =>
+    {
+        await MakeTodo(app.Client, "chores", "Chores", "- [ ] dishes 📅 2026-11-05 ⏰ 14:30\n- [ ] bins");
+        var items = (await Json(await app.Client.GetAsync("/api/notes/chores/checklist"))).GetProperty("items");
+        Assert.Equal("dishes", items[0].GetProperty("text").GetString());
+        Assert.Equal("2026-11-05", items[0].GetProperty("due").GetString());
+        Assert.Equal("14:30", items[0].GetProperty("dueTime").GetString());
+        Assert.Equal(JsonValueKind.Null, items[1].GetProperty("due").ValueKind);
+
+        var res = await Tick(app.Client, "chores", 0, "dishes", true);
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        Assert.Contains("- [x] dishes 📅 2026-11-05 ⏰ 14:30", await File.ReadAllTextAsync(NoteFiles.Find(app.Notes, "chores")));
+    });
+
     [Fact]
     public void Render_IsJustTheItems_ForTheEmbedToResolve()
     {

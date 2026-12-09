@@ -1,9 +1,14 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace Papyra.Api.Storage;
 
-/// <summary>One item of a to-do list: its place among the list's items, its text, whether it's ticked.</summary>
-public sealed record ChecklistItem(int Index, string Text, bool Checked);
+/// <summary>
+/// One item of a to-do list: its place among the list's items, its words, whether it's ticked, and,
+/// when its line ends in <c>📅 YYYY-MM-DD</c> (optionally <c>⏰ HH:mm</c>), when it is due. The words never
+/// include the due token.
+/// </summary>
+public sealed record ChecklistItem(int Index, string Text, bool Checked, string? Due = null, string? DueTime = null);
 
 /// <summary>
 /// Reads and ticks the checklist items of a note's markdown (<c>- [ ] text</c>,
@@ -24,6 +29,9 @@ public static partial class Checklist
 
     [GeneratedRegex(@"^\s{0,3}(`{3,}|~{3,})")]
     private static partial Regex Fence();
+
+    [GeneratedRegex(@"^(?<text>.+?)[ \t]+📅\uFE0F?[ \t]*(?<date>\d{4}-\d{2}-\d{2})(?:[ \t]+⏰\uFE0F?[ \t]*(?<time>\d{2}:\d{2}))?$")]
+    private static partial Regex DueToken();
 
     private static IEnumerable<(int Line, Match Match)> Matches(string[] lines)
     {
@@ -50,13 +58,36 @@ public static partial class Checklist
         if (string.IsNullOrEmpty(body)) return [];
         var lines = body.Replace("\r\n", "\n").Split('\n');
         return Matches(lines)
-            .Select((x, n) => new ChecklistItem(n, ClearAnchor(x.Match.Groups["text"].Value), x.Match.Groups["mark"].Value != " "))
+            .Select((x, n) =>
+            {
+                var (text, due, time) = Read(x.Match.Groups["text"].Value);
+                return new ChecklistItem(n, text, x.Match.Groups["mark"].Value != " ", due, time);
+            })
             .ToList();
     }
 
+    internal static (string Text, string? Due, string? DueTime) Read(string raw)
+    {
+        var clean = ClearAnchor(raw);
+        var m = DueToken().Match(clean);
+        if (!m.Success) return (clean, null, null);
+        var date = m.Groups["date"].Value;
+        if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+            return (clean, null, null);
+        string? time = m.Groups["time"].Success ? m.Groups["time"].Value : null;
+        if (time is not null && !TimeOnly.TryParseExact(time, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+            return (clean, null, null);
+        return (m.Groups["text"].Value.TrimEnd(), date, time);
+    }
+
+    private static bool Names(string raw, string wanted) => Read(raw).Text == wanted || ClearAnchor(raw) == wanted;
+
+    private static string Token(ChecklistItem i) =>
+        i.Due is null ? string.Empty : $" 📅 {i.Due}" + (i.DueTime is null ? string.Empty : $" ⏰ {i.DueTime}");
+
     /// <summary>The list as the editor would draw it, for resolving the embed: just its item lines.</summary>
     public static string Render(string? body) =>
-        string.Join('\n', Parse(body).Select(i => $"- [{(i.Checked ? 'x' : ' ')}] {i.Text}"));
+        string.Join('\n', Parse(body).Select(i => $"- [{(i.Checked ? 'x' : ' ')}] {i.Text}{Token(i)}"));
 
     // A trailing ` ^id` block anchor is the editor's, not the person's text.
     private static string ClearAnchor(string text) => BlockResolver.Clean(text);
@@ -76,10 +107,10 @@ public static partial class Checklist
         var wanted = text.Trim();
 
         int? at = null;
-        if (index >= 0 && index < found.Count && ClearAnchor(found[index].Match.Groups["text"].Value) == wanted) at = index;
+        if (index >= 0 && index < found.Count && Names(found[index].Match.Groups["text"].Value, wanted)) at = index;
         else
         {
-            var same = found.Select((x, n) => (x, n)).Where(p => ClearAnchor(p.x.Match.Groups["text"].Value) == wanted).ToList();
+            var same = found.Select((x, n) => (x, n)).Where(p => Names(p.x.Match.Groups["text"].Value, wanted)).ToList();
             if (same.Count == 1) at = same[0].n;
         }
         if (at is null) return (TickStatus.Stale, body);

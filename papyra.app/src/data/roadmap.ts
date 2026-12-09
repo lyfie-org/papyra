@@ -29,13 +29,29 @@ export interface Release {
 /** Newest first. */
 export const RELEASES: Release[] = [
   {
+    date: '2026-12-08',
+    version: '1.2.1',
+    icon: 'globe',
+    title: 'Serve Papyra under a path',
+    text: 'Run Papyra at example.com/papyra/ behind a reverse proxy with one setting. Links, sign-in and the offline app all follow the path.',
+    also: ['Release images are scanned for known vulnerabilities before they ship', 'Dependencies updated for 13 security advisories'],
+    current: true,
+  },
+  {
+    date: '2026-11-12',
+    version: '1.2.0',
+    icon: 'bell',
+    title: 'Notifications where you already are',
+    text: 'Mentions, shares and backup news through ntfy, Discord or Telegram, a backup of the server itself, and a journal you can switch off.',
+    also: ['Settings split into Personal and Administration', 'Saved secrets are stored encrypted', 'The update check asks GitHub and sends nothing about you'],
+  },
+  {
     date: '2026-10-29',
     version: '1.1.0',
     icon: 'book',
     title: 'The journal',
     text: 'A page for each day, with moods, a calendar, photos, voice notes and days you can lock. Import from Day One.',
     also: ['Export the journal to Markdown or PDF', 'Locked days listed in the Vault, by date only'],
-    current: true,
   },
   {
     date: '2026-10-16',
@@ -104,24 +120,18 @@ export interface Plan {
  */
 export const PLANS: Plan[] = [
   {
-    icon: 'bell',
-    title: 'Notifications where you already are',
-    text: 'Mentions, shares and backup news through ntfy, Discord or Telegram, a backup of the server itself, and a journal you can switch off.',
-    when: 'Next release',
-    next: true,
-    home: true,
-  },
-  {
     icon: 'list-check',
     title: 'To-do due dates and reminders',
     text: 'Give a to-do a date, see what is due, and be reminded by email or any connected place. The date is plain text on the line, so any editor can read it.',
-    when: 'Early 2027',
+    when: 'Spring 2027',
+    next: true,
+    home: true,
   },
   {
     icon: 'download',
     title: 'Web clipper',
     text: 'Save a page, a selection or a bookmark from your browser in two clicks, as a clean Markdown note, including pages behind a login.',
-    when: 'Early 2027',
+    when: 'Spring 2027',
   },
   {
     icon: 'message',

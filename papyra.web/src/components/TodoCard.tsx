@@ -11,22 +11,7 @@ import ShareDialog from './ShareDialog';
 import { InlineMarkdown } from './MarkdownPreview';
 import { tintInkClass } from '../lib/noteColors';
 import { useResolvedTheme } from '../hooks/useTheme';
-
-// Matches a markdown task line: leading bullet, [ ] or [x], then the label.
-const CHECK = /^(\s*[-*+]\s+)\[([ xX])\]\s?(.*)$/;
-
-interface TodoItem { line: number; checked: boolean; text: string; depth: number }
-
-function parse(body: string): { lines: string[]; items: TodoItem[] } {
-  const lines = body.split('\n');
-  const items: TodoItem[] = [];
-  lines.forEach((line, i) => {
-    const m = CHECK.exec(line);
-    // Nesting as the editor writes it: 4 spaces (or a tab) per level.
-    if (m) items.push({ line: i, checked: m[2].toLowerCase() === 'x', text: m[3], depth: Math.floor(m[1].replace(/\t/g, '    ').search(/\S/) / 4) });
-  });
-  return { lines, items };
-}
+import { itemLabel, parseChecklistLines, setItemMark } from '../lib/checklist';
 
 function stop(e: React.MouseEvent) { e.preventDefault(); e.stopPropagation(); }
 
@@ -39,7 +24,8 @@ function TodoCard({ note }: { note: Note }) {
   const trashNote = useTrashNote();
   const navigate = useNavigate();
   const idBase = useId();
-  const { lines, items } = parse(note.body);
+  const lines = note.body.split('\n');
+  const items = parseChecklistLines(note.body);
   const done = items.filter(i => i.checked).length;
 
   const title = note.title.trim() || 'Untitled';
@@ -58,10 +44,10 @@ function TodoCard({ note }: { note: Note }) {
   }
 
   function toggle(line: number) {
-    const m = CHECK.exec(lines[line]);
-    if (!m) return;
+    const item = items.find(i => i.line === line);
+    if (!item) return;
     const next = [...lines];
-    next[line] = `${m[1]}[${m[2].toLowerCase() === 'x' ? ' ' : 'x'}] ${m[3]}`;
+    next[line] = setItemMark(lines[line], !item.checked);
     void putBody(next.join('\n'));
   }
 
@@ -149,7 +135,7 @@ function TodoCard({ note }: { note: Note }) {
             >
               <span aria-hidden="true">{item.checked ? '✓' : ''}</span>
             </button>
-            <span className="todo-card__text" id={`${idBase}-item-${item.line}`}>{item.text ? <InlineMarkdown text={item.text} /> : '—'}</span>
+            <span className="todo-card__text" id={`${idBase}-item-${item.line}`}>{item.text ? <InlineMarkdown text={itemLabel(item)} /> : '—'}</span>
             <button
               type="button"
               className="todo-card__remove"

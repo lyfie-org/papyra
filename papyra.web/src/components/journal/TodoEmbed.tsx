@@ -5,7 +5,7 @@ import { ListChecks, Lock, Trash2 } from 'lucide-react';
 import { useNotes } from '../../hooks/useNotes';
 import { useSyncState } from '../../hooks/useSync';
 import { useToast } from '../../lib/toastContext';
-import { parseChecklist, openCount, type ChecklistItem } from '../../lib/checklist';
+import { parseChecklist, openCount, itemLabel, type ChecklistItem } from '../../lib/checklist';
 import { flattenMarkdown } from '../../lib/plainText';
 import type { Note } from '../../types/note';
 import './TodoEmbed.css';
@@ -116,7 +116,7 @@ export default function TodoEmbed({ note, status, content }: Props) {
                   disabled={!live || !online || busy !== null}
                   onChange={() => void toggle(item)}
                 />
-                <span>{flattenMarkdown(item.text)}</span>
+                <span>{flattenMarkdown(itemLabel(item))}</span>
               </label>
             </li>
           ))}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { openCount, parseChecklist } from './checklist';
+import { openCount, parseChecklist, itemLabel, parseChecklistLines, readItemText, setItemMark } from './checklist';
 
 // The same body as ChecklistTests.Parse_ReadsItemsInOrder_AtAnyDepth_SkippingFencedCode (C#).
 describe('parseChecklist', () => {
@@ -24,5 +24,77 @@ describe('parseChecklist', () => {
 
   it('counts what is still open', () => {
     expect(openCount(parseChecklist(body))).toBe(3);
+  });
+});
+
+describe('the due token', () => {
+  const cases: [string, string, string | null, string | null][] = [
+    ['- [ ] Renew passport 📅 2026-11-05', 'Renew passport', '2026-11-05', null],
+    ['- [ ] Call the bank 📅 2026-11-05 ⏰ 14:30', 'Call the bank', '2026-11-05', '14:30'],
+    ['- [x] Call the bank 📅 2026-11-05 ⏰ 14:30 ^ab12cd34', 'Call the bank', '2026-11-05', '14:30'],
+    ['- [ ] Call the bank 📅 2026-11-05 ^ab12cd34', 'Call the bank', '2026-11-05', null],
+    ['- [ ] Pay rent   📅   2026-02-28  ⏰  09:05  ', 'Pay rent', '2026-02-28', '09:05'],
+    ['- [ ] Leap day 📅 2028-02-29', 'Leap day', '2028-02-29', null],
+    ['- [ ] Midnight 📅 2026-01-01 ⏰ 00:00', 'Midnight', '2026-01-01', '00:00'],
+    ['- [ ] No such day 📅 2026-02-30', 'No such day 📅 2026-02-30', null, null],
+    ['- [ ] Leap year only 📅 2027-02-29', 'Leap year only 📅 2027-02-29', null, null],
+    ['- [ ] Month 13 📅 2026-13-01', 'Month 13 📅 2026-13-01', null, null],
+    ['- [ ] Bad time 📅 2026-11-05 ⏰ 25:00', 'Bad time 📅 2026-11-05 ⏰ 25:00', null, null],
+    ['- [ ] Bad minutes 📅 2026-11-05 ⏰ 12:60', 'Bad minutes 📅 2026-11-05 ⏰ 12:60', null, null],
+    ['- [ ] Time alone ⏰ 14:30', 'Time alone ⏰ 14:30', null, null],
+    ['- [ ] Short 📅 2026-1-5', 'Short 📅 2026-1-5', null, null],
+    ['- [ ] Token first 📅 2026-11-05 and then words', 'Token first 📅 2026-11-05 and then words', null, null],
+    ['- [ ] 📅 2026-11-05', '📅 2026-11-05', null, null],
+    ['- [ ] Plain item', 'Plain item', null, null],
+  ];
+
+  it.each(cases)('%s', (line, text, due, time) => {
+    const [item] = parseChecklist(line);
+    expect(item.text).toBe(text);
+    expect(item.due).toBe(due);
+    expect(item.dueTime).toBe(time);
+  });
+
+  it('reads across nesting, fences and CRLF', () => {
+    const body = '- [ ] a 📅 2026-11-05\r\n  - [x] b 📅 2026-11-06 ⏰ 08:00\r\n\r\n```\r\n- [ ] c 📅 2026-11-07\r\n```\r\n\r\n* [ ] d';
+    const items = parseChecklist(body);
+    expect(items.map((i) => i.text)).toEqual(['a', 'b', 'd']);
+    expect(items.map((i) => i.due)).toEqual(['2026-11-05', '2026-11-06', null]);
+    expect(items.map((i) => i.dueTime)).toEqual([null, '08:00', null]);
+  });
+
+  it('reads one line of text on its own', () => {
+    expect(readItemText('milk 📅 2026-11-05 ⏰ 07:30 ^k1')).toEqual({ text: 'milk', due: '2026-11-05', dueTime: '07:30' });
+  });
+});
+
+describe('parseChecklistLines', () => {
+  it('gives each item its line and depth, skipping fences, and keeps CRLF lists readable', () => {
+    const body = '- [ ] a 📅 2026-11-05\r\n    - [x] b\r\n\t- [ ] c\r\n```\r\n- [ ] no\r\n```\r\n- [ ]';
+    const lines = parseChecklistLines(body);
+    expect(lines.map((l) => [l.line, l.depth, l.checked, l.text])).toEqual([
+      [0, 0, false, 'a'], [1, 1, true, 'b'], [2, 1, false, 'c'], [6, 0, false, ''],
+    ]);
+    expect(lines[0].due).toBe('2026-11-05');
+  });
+
+  it('numbers items like parseChecklist wherever both see an item', () => {
+    const lines = parseChecklistLines('- [ ] a\n- [ ] b');
+    expect(lines.map((l) => l.index)).toEqual([0, 1]);
+  });
+});
+
+describe('setItemMark', () => {
+  it('flips only the mark and keeps the due token, anchor and indent', () => {
+    expect(setItemMark('  - [ ] Call 📅 2026-11-05 ⏰ 14:30 ^ab12cd34', true)).toBe('  - [x] Call 📅 2026-11-05 ⏰ 14:30 ^ab12cd34');
+    expect(setItemMark('* [X] done 📅 2026-11-05', false)).toBe('* [ ] done 📅 2026-11-05');
+  });
+});
+
+describe('itemLabel', () => {
+  it('puts the due token back for display until a chip draws it', () => {
+    expect(itemLabel({ text: 'milk', due: '2026-11-05', dueTime: '07:30' })).toBe('milk 📅 2026-11-05 ⏰ 07:30');
+    expect(itemLabel({ text: 'milk', due: '2026-11-05' })).toBe('milk 📅 2026-11-05');
+    expect(itemLabel({ text: 'milk' })).toBe('milk');
   });
 });
