@@ -38,7 +38,8 @@ public sealed class TodoReminderTests
         var morning = Plan(items, state, "2026-11-20T08:00:00", "2026-11-20");
         var notice = Assert.Single(morning.Notices);
         Assert.Equal(NotificationCatalog.TodoDueToday, notice.EventId);
-        Assert.Equal("Due today: rent", notice.Subject);
+        Assert.Equal("1 to-do due today", notice.Subject);
+        Assert.Contains("• rent", notice.Body);
         Assert.Equal("2026-11-20", state.DigestDay);
 
         Assert.Empty(Plan(items, state, "2026-11-20T12:00:00", "2026-11-20").Notices);
@@ -82,7 +83,7 @@ public sealed class TodoReminderTests
         var at = Plan(items, state, "2026-11-20T14:30:00", "2026-11-20");
         var nudge = Assert.Single(at.Notices);
         Assert.Equal(NotificationCatalog.TodoDueNow, nudge.EventId);
-        Assert.Equal("Due now: Call the bank", nudge.Subject);
+        Assert.Equal("A to-do is due now", nudge.Subject);
         Assert.Contains("Call the bank (14:30)", nudge.Body);
 
         Assert.Empty(Plan(items, state, "2026-11-20T14:31:00", "2026-11-20").Notices);
@@ -122,12 +123,14 @@ public sealed class TodoReminderTests
         Assert.DoesNotContain("ancient", overdue.Body);
 
         var tomorrow = Plan(items, state, "2026-11-21T08:00:00", "2026-11-21");
-        Assert.Equal("Overdue: today", Assert.Single(tomorrow.Notices, n => n.EventId == NotificationCatalog.TodoOverdue).Subject);
+        var late = Assert.Single(tomorrow.Notices, n => n.EventId == NotificationCatalog.TodoOverdue);
+        Assert.Equal("1 overdue to-do", late.Subject);
+        Assert.Contains("today (was due 2026-11-20)", late.Body);
         var again = Plan(items, state, "2026-11-22T08:00:00", "2026-11-22");
         Assert.Empty(again.Notices.Where(n => n.EventId == NotificationCatalog.TodoOverdue));
 
         var more = Plan([.. items, Item("newly late", "2026-11-22")], state, "2026-11-23T08:00:00", "2026-11-23");
-        Assert.Equal("Overdue: newly late", Assert.Single(more.Notices, n => n.EventId == NotificationCatalog.TodoOverdue).Subject);
+        Assert.Contains("newly late", Assert.Single(more.Notices, n => n.EventId == NotificationCatalog.TodoOverdue).Body);
     }
 
     [Fact]
@@ -139,6 +142,21 @@ public sealed class TodoReminderTests
         Assert.Equal(8, notice.Body.Split('\n').Count(l => l.StartsWith("• ")));
         Assert.Contains("…and 4 more.", notice.Body);
         Assert.Contains("Open To Do in Papyra", notice.Body);
+    }
+
+    [Fact]
+    public void TheSubject_NeverCarriesAnItemsWords_BecauseChatServicesGetIt()
+    {
+        var items = new[] { Item("Call the oncologist", "2026-11-20", "08:00"), Item("Pay the lawyer", "2026-11-18") };
+        var plan = Plan(items, new ReminderState(), "2026-11-20T08:00:00", "2026-11-20");
+        Assert.Equal(3, plan.Notices.Count);
+        foreach (var notice in plan.Notices)
+        {
+            Assert.DoesNotContain("oncologist", notice.Subject);
+            Assert.DoesNotContain("lawyer", notice.Subject);
+            Assert.DoesNotContain("List", notice.Subject);
+        }
+        Assert.Contains(plan.Notices, n => n.Body.Contains("Call the oncologist"));
     }
 
     [Fact]

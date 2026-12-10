@@ -2,11 +2,11 @@
 title: Notifications
 summary: Email, ntfy, Discord and Telegram. What each can tell you, how to connect them, and exactly what leaves your server when you do.
 group: In depth
-order: 5
+order: 6
 ---
 
-Papyra can tell you when someone mentions you, shares a note, comments, when a backup fails, and a few
-other things. **Email** is built in. An administrator can also switch on **ntfy**, **Discord** and
+Papyra can tell you when someone mentions you, shares a note, comments, when a backup fails, when a
+[to-do is due](/docs/todo/), and a few other things. **Email** is built in. An administrator can also switch on **ntfy**, **Discord** and
 **Telegram**, and each person then connects their own. Nothing here is on until an administrator turns it on,
 and nothing is sent to a place until the person it belongs to has confirmed it is theirs.
 
@@ -68,7 +68,9 @@ proves the Telegram chat is yours.
 
 By default, **a short generic line** and nothing else: *You were mentioned in a note*, *A note was shared
 with you*, *Your backup needs attention*. No names, no note titles, no text from any note. Locked notes can't
-be shared, commented on or mentioned from, so nothing about them is ever sent.
+be shared, commented on or mentioned from, and to-do reminders never read them, so nothing about them is ever
+sent. A to-do reminder says at most how many items are due, never their words; email is the one place that lists
+them.
 
 After you connect a place, **What it shows** lets you choose **The line with names and note titles**.
 Then the line is the same subject an email would have, such as *@bea shared “Trip plan” with you*. Note text

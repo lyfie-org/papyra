@@ -38,7 +38,7 @@ public static class TodoReminderPlanner
         }
         if (nudges.Count > 0)
             notices.Add(new TodoNotice(NotificationCatalog.TodoDueNow,
-                nudges.Count == 1 ? $"Due now: {nudges[0].Text}" : $"{nudges.Count} to-dos due now",
+                nudges.Count == 1 ? "A to-do is due now" : $"{nudges.Count} to-dos are due now",
                 Body("Due now:", nudges, i => $"{i.Text} ({i.DueTime})")));
 
         var todayKey = JournalClock.Format(today);
@@ -51,7 +51,7 @@ public static class TodoReminderPlanner
             var dueToday = open.Where(i => !i.Checked && i.Due == todayKey).ToList();
             if (dueToday.Count > 0)
                 notices.Add(new TodoNotice(NotificationCatalog.TodoDueToday,
-                    dueToday.Count == 1 ? $"Due today: {dueToday[0].Text}" : $"{dueToday.Count} to-dos due today",
+                    dueToday.Count == 1 ? "1 to-do due today" : $"{dueToday.Count} to-dos due today",
                     Body("Due today:", dueToday, i => i.DueTime is null ? i.Text : $"{i.Text} ({i.DueTime})")));
 
             var oldest = JournalClock.Format(today.AddDays(-OverdueWindowDays));
@@ -63,7 +63,7 @@ public static class TodoReminderPlanner
             }
             if (overdue.Count > 0)
                 notices.Add(new TodoNotice(NotificationCatalog.TodoOverdue,
-                    overdue.Count == 1 ? $"Overdue: {overdue[0].Text}" : $"{overdue.Count} overdue to-dos",
+                    overdue.Count == 1 ? "1 overdue to-do" : $"{overdue.Count} overdue to-dos",
                     Body("Overdue:", overdue, i => $"{i.Text} (was due {i.Due})")));
         }
 

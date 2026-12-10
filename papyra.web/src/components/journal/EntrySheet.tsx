@@ -29,7 +29,7 @@ import { useAlwaysShowEditorToolbar } from '../../hooks/useEditorToolbar';
 import { useInPlaceWikilinks } from '../../hooks/useInPlaceWikilinks';
 import { useDueHighlights } from '../../hooks/useDueHighlights';
 import { useTodoToday } from '../../hooks/useTodoToday';
-import { createDueSlashCommand } from '../../lib/dueSlash';
+import { useDueShortcut } from '../../hooks/useDueShortcut';
 import { useReleaseSelectionOnLeave } from '../../hooks/useReleaseSelectionOnLeave';
 import { usePlainTableCells } from '../../hooks/usePlainTableCells';
 import { useExitBlockShortcut } from '../../hooks/useExitBlockShortcut';
@@ -157,13 +157,10 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
   const { setMood, adopt } = session;
   const today = useTodoToday();
   const slashCommands = useMemo(
-    () => [
-      ...createJournalSlashCommands({
-        day: date, setMood, pickTodo: () => setPickingTodo(true), recordVoice: canRecord ? startVoice : undefined,
-      }),
-      createDueSlashCommand(today),
-    ],
-    [date, setMood, canRecord, startVoice, today],
+    () => createJournalSlashCommands({
+      day: date, setMood, pickTodo: () => setPickingTodo(true), recordVoice: canRecord ? startVoice : undefined,
+    }),
+    [date, setMood, canRecord, startVoice],
   );
   // Through a spread, so this builds against a luthor that predates this prop (it then ignores it).
   const journalEditorProps = useMemo(
@@ -174,6 +171,7 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
   const openLinked = useCallback((target: string) => adapter.openNote({ title: target }), [adapter]);
   useInPlaceWikilinks(sheetRef, openLinked);
   useDueHighlights(sheetRef, today);
+  useDueShortcut(lexicalEditor, today);
   useEffect(() => (sheetRef.current ? pauseOffscreenVideos(sheetRef.current) : undefined), []);
   useEffect(() => (sheetRef.current ? keepMediaToolbarsInView(sheetRef.current) : undefined), []);
   useReleaseSelectionOnLeave(lexicalEditor, sheetRef);

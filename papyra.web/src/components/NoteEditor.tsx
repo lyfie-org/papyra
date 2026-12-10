@@ -25,7 +25,7 @@ import { useMentionShare } from '../hooks/useMentionShare';
 import { useInPlaceWikilinks } from '../hooks/useInPlaceWikilinks';
 import { useDueHighlights } from '../hooks/useDueHighlights';
 import { useTodoToday } from '../hooks/useTodoToday';
-import { createDueSlashCommand } from '../lib/dueSlash';
+import { useDueShortcut } from '../hooks/useDueShortcut';
 import { useTrashNote } from '../hooks/useTrashNote';
 import NoteToolbar from './NoteToolbar';
 import TagEditor from './TagEditor';
@@ -209,10 +209,6 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
   useInPlaceWikilinks(sheetRef, openLinkedNote);
   const today = useTodoToday();
   useDueHighlights(sheetRef, today);
-  const dueEditorProps = useMemo(
-    () => ({ extraSlashCommands: [createDueSlashCommand(today)] }) as Record<string, unknown>,
-    [today],
-  );
   // A video scrolled out of view stops playing.
   useEffect(() => (sheetRef.current ? pauseOffscreenVideos(sheetRef.current) : undefined), []);
   useEffect(() => (sheetRef.current ? keepMediaToolbarsInView(sheetRef.current) : undefined), []);
@@ -222,6 +218,7 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
   usePlainTableCells(lexicalEditor);
   // Ctrl+Enter leaves a code block, quote, list or table at once.
   useExitBlockShortcut(lexicalEditor);
+  useDueShortcut(lexicalEditor, today);
   const [title, setTitle] = useState(note.title);
   // Mirror the title in a ref so the debounced save reads the live value, not a
   // value captured in the closure of the render that scheduled it.
@@ -961,8 +958,6 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
             <LexicalCollaboration>
               <PapyraEditor
                 featureFlags={PAPYRA_EDITOR_FEATURES}
-          {...dueEditorProps}
-                {...dueEditorProps}
                 theme={PAPYRA_EDITOR_THEME}
                 // A new session (reconnect, access change) is a new Yjs doc: a
                 // fresh editor.

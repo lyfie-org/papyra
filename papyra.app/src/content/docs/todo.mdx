@@ -1,0 +1,100 @@
+---
+title: To-do lists and due dates
+summary: Give a to-do item a date, see what is due, and be reminded. The date is plain text on the item's own line.
+group: In depth
+order: 4
+---
+
+A to-do list is an ordinary note marked as a to-do. Its items are Markdown checkboxes, so the file
+reads the same in any editor, and it is saved, searched and backed up like everything else you write.
+
+## Due dates
+
+An item is due on a date when its line ends with 📅 and the date. A time can follow, after ⏰:
+
+```markdown
+- [ ] Renew passport 📅 2027-05-14
+- [ ] Call the bank 📅 2027-05-14 ⏰ 14:30
+```
+
+This is the same form the Obsidian Tasks plugin uses for due dates. The rules are short:
+
+- The date is `YYYY-MM-DD` and the time is 24-hour `HH:mm`.
+- It goes at the **end** of the item's line.
+- A date or time that doesn't exist, such as `2027-02-30` or `25:00`, is left as ordinary text.
+- Ticking and unticking an item leaves its date alone.
+
+### Setting a date
+
+On the **To Do** page each dated item shows its date as a small chip, such as *Tomorrow 14:30*.
+Choose the chip to change or remove it. An item with no date has a calendar button, which appears
+when you point at the item or tab to it.
+
+In the box that opens you can pick from **Today**, **Tomorrow** and **Next week**, use the date and
+time fields, or just type:
+
+| Type | Means |
+| --- | --- |
+| `today`, `tomorrow` | That day |
+| `fri`, `monday` | The next one after today |
+| `3d`, `in 3 days`, `2w`, `next week` | That far from today |
+| `dec 24`, `24 dec` | The next 24 December |
+| `2027-05-14` | That date |
+| `9am`, `14:30` | Today at that time |
+| `fri 2pm`, `tomorrow 9:30am` | That day at that time |
+
+While you write a checklist item, in a note or a journal day, type `/due` and then a space or
+<kbd>Enter</kbd>: it turns into tomorrow's date, which you can change as you like. It works on
+checklist items only, and it is not part of the `/` menu. In the editor the date stays plain text,
+tinted so you can find it: underlined when it is today, and with a wavy underline when it is overdue.
+
+## Seeing what is due
+
+Switch the To Do page from **Lists** to **Due**. It gathers the open, dated items from your lists
+into **Overdue**, **Today**, **Next 7 days** and **Later**. You can tick an item or change its date
+there, and open the list it belongs to.
+
+In the journal, the **Notes & to-dos** panel shows **Due today**: what is due, and what is overdue.
+
+What is counted:
+
+- Items in your own to-do lists. A checkbox in an ordinary note can carry a date, but it is not
+  listed or reminded.
+- Not archived lists, lists in the Trash, or locked lists.
+- Not lists other people share with you. A shared list reminds its owner.
+
+## Reminders
+
+Papyra can remind you by email, and by ntfy, Discord or Telegram if you have connected one. Choose
+which in *Settings → Notifications*, under **Your to-dos**:
+
+| Reminder | When | At first |
+| --- | --- | --- |
+| **To-dos due today** | Once each morning, when something is due that day | On |
+| **To-dos due now** | At an item's own time, if it is still open | On |
+| **Overdue to-dos** | Once for each item, in the morning after its date passes | Off |
+
+- The morning is **08:00** in your time zone. Change it with **Morning summary at**, under those
+  switches. Your journal's *A new day starts at* setting decides when one day turns into the next.
+- If the server was off at that time, the summary goes when it is next running, and only once.
+- A timed reminder that is more than an hour late is skipped.
+- Overdue items older than 30 days are not mentioned.
+- A long list is cut short with the number of items left out.
+
+**Email names the items.** A message to ntfy, Discord or Telegram never does: it says how many are
+due, such as *2 to-dos due today*, or only that you have some. See [Notifications](/docs/notifications/).
+
+Email needs the mail server an administrator sets up. Without it, and with no other place
+connected, the To Do page and the journal panel still show what is due.
+
+## Scripts and agents
+
+A key for notes (*Settings → API Keys*) can read what is due:
+
+```bash
+curl -H "X-API-Key: $TOKEN" "https://papyra.example.com/api/todos/due?to=2027-05-21"
+```
+
+`from` and `to` are dates and both are optional. Add `done=true` to include ticked items. The answer
+carries your own `today`, so a script never has to work out your time zone. A key cannot change the
+reminder time, and a key for the journal cannot read to-dos.
