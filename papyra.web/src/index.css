@@ -588,3 +588,21 @@ input.switch:disabled {
 input[data-masked] {
   -webkit-text-security: disc;
 }
+
+::highlight(papyra-due) {
+  background-color: var(--accent-bg);
+}
+::highlight(papyra-due-today) {
+  background-color: var(--accent-bg);
+  text-decoration: underline;
+  text-decoration-color: var(--accent-border);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+::highlight(papyra-due-overdue) {
+  background-color: var(--danger-bg);
+  color: var(--danger);
+  text-decoration: underline wavy;
+  text-decoration-color: var(--danger);
+  text-underline-offset: 3px;
+}

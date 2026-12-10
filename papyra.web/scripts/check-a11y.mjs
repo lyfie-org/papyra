@@ -103,6 +103,22 @@ const FLOWS = [
     await page.goto(`${ORIGIN}/demo/todo`);
     await page.waitForLoadState('networkidle');
   } },
+  { name: 'to do due lens', run: async (page) => {
+    await page.goto(`${ORIGIN}/demo/todo?view=due`);
+    await page.locator('.due-lens__row').first().waitFor();
+  } },
+  { name: 'to do due date picker', run: async (page) => {
+    await page.goto(`${ORIGIN}/demo/todo?view=due`);
+    await page.locator('.due-lens__row').first().waitFor();
+    await page.locator('.due-chip').first().click();
+    await page.getByRole('dialog').waitFor();
+  } },
+  { name: 'to do due date picker, text not understood', run: async (page) => {
+    await page.goto(`${ORIGIN}/demo/todo?view=due`);
+    await page.locator('.due-lens__row').first().waitFor();
+    await page.locator('.due-chip').first().click();
+    await page.getByLabel('Date or time').fill('banana');
+  } },
   // Pinned and Others fold away: the headings are buttons, one of them pressed.
   { name: 'notes grid with a section folded', run: async (page) => {
     await page.goto(`${ORIGIN}/demo/`);

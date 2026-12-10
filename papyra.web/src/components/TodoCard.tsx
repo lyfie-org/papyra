@@ -11,7 +11,9 @@ import ShareDialog from './ShareDialog';
 import { InlineMarkdown } from './MarkdownPreview';
 import { tintInkClass } from '../lib/noteColors';
 import { useResolvedTheme } from '../hooks/useTheme';
-import { itemLabel, parseChecklistLines, setItemMark } from '../lib/checklist';
+import { parseChecklistLines, setDueOnLine, setItemMark } from '../lib/checklist';
+import { useTodoToday } from '../hooks/useTodoToday';
+import DueChip from './DueChip';
 
 function stop(e: React.MouseEvent) { e.preventDefault(); e.stopPropagation(); }
 
@@ -24,6 +26,7 @@ function TodoCard({ note }: { note: Note }) {
   const trashNote = useTrashNote();
   const navigate = useNavigate();
   const idBase = useId();
+  const today = useTodoToday();
   const lines = note.body.split('\n');
   const items = parseChecklistLines(note.body);
   const done = items.filter(i => i.checked).length;
@@ -41,6 +44,10 @@ function TodoCard({ note }: { note: Note }) {
       pinned: note.pinned, archived: note.archived, kind: 'todo', body,
     }, note.updated);
     queryClient.invalidateQueries({ queryKey: ['notes'] });
+  }
+
+  function setDue(line: number, due: string | null, time: string | null) {
+    void putBody(setDueOnLine(note.body, line, due, time));
   }
 
   function toggle(line: number) {
@@ -135,7 +142,27 @@ function TodoCard({ note }: { note: Note }) {
             >
               <span aria-hidden="true">{item.checked ? '✓' : ''}</span>
             </button>
-            <span className="todo-card__text" id={`${idBase}-item-${item.line}`}>{item.text ? <InlineMarkdown text={itemLabel(item)} /> : '—'}</span>
+            <span className="todo-card__main">
+              <span className="todo-card__text" id={`${idBase}-item-${item.line}`}>{item.text ? <InlineMarkdown text={item.text} /> : '—'}</span>
+              {item.due && (
+                <DueChip
+                  due={item.due}
+                  dueTime={item.dueTime ?? null}
+                  today={today}
+                  item={item.text || '—'}
+                  onChange={(due, time) => setDue(item.line, due, time)}
+                />
+              )}
+            </span>
+            {!item.due && (
+              <DueChip
+                due={null}
+                dueTime={null}
+                today={today}
+                item={item.text || '—'}
+                onChange={(due, time) => setDue(item.line, due, time)}
+              />
+            )}
             <button
               type="button"
               className="todo-card__remove"

@@ -35,6 +35,12 @@ const daysAgo = (days: number, hour = 10): string => {
   return d.toISOString();
 };
 
+const dueIn = (days: number): string => {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
 const note = (n: Partial<Note> & Pick<Note, 'id' | 'title' | 'body'>): Note => ({
   tags: [],
   color: null,
@@ -186,9 +192,9 @@ Note for next year: start the basil indoors, it never recovered from going strai
     updated: daysAgo(0, 14),
     body: `- [x] Send the quarterly numbers to Dana
 - [x] Renew the domain
-- [ ] Write up the pricing decision in [[revenue-model]]
-- [ ] Book the dentist
-- [ ] Reply to the conference email`,
+- [ ] Write up the pricing decision in [[revenue-model]] 📅 ${dueIn(0)}
+- [ ] Book the dentist 📅 ${dueIn(3)} ⏰ 14:30
+- [ ] Reply to the conference email 📅 ${dueIn(-1)}`,
   }),
   note({
     id: 'groceries',

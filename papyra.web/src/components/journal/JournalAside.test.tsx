@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { ToastProvider } from '../ToastProvider';
 import JournalAside from './JournalAside';
 import { createJournalBridge } from '../../lib/journalBridge';
+import { setSync } from '../../lib/syncStatus';
 import type { Note } from '../../types/note';
 
 const note = (over: Partial<Note> & Pick<Note, 'id' | 'title'>): Note => ({
@@ -20,6 +21,7 @@ const NOTES: Note[] = [
   note({ id: 'vault', title: 'Locked thing', secure: true }),
   note({ id: 'groceries', title: 'Groceries', kind: 'todo', body: '- [ ] milk\n- [x] bread\n- [ ] eggs' }),
   note({ id: 'done', title: 'All done', kind: 'todo', body: '- [x] everything' }),
+  note({ id: 'bills', title: 'Bills', kind: 'todo', body: '- [ ] rent 📅 2026-10-24\n- [ ] phone 📅 2026-10-25 ⏰ 09:00\n- [ ] later 📅 2026-10-30\n- [x] settled 📅 2026-10-25' }),
 ];
 
 function setup(opts: { writable?: boolean; attach?: boolean } = {}) {
@@ -30,6 +32,7 @@ function setup(opts: { writable?: boolean; attach?: boolean } = {}) {
   if (opts.attach !== false) bridge.attach({ insertLink, insertTodo, carryOver });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   queryClient.setQueryData(['notes'], NOTES);
+  queryClient.setQueryData(['todos', 'today'], { today: '2026-10-25' });
   render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter>
@@ -102,4 +105,28 @@ describe('JournalAside: embedding a to-do', () => {
     act(() => bridge.setDraft('Plans\n\n![[Groceries#^checklist]]\n'));
     expect((screen.getByRole('button', { name: 'Embedded Groceries' }) as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it('lists what is due today and what is overdue, never what is ticked or still ahead', () => {
+    setup();
+    const due = screen.getByRole('region', { name: 'To-dos due today' });
+    expect(due.textContent).toContain('rent');
+    expect(due.textContent).toContain('phone');
+    expect(due.textContent).not.toContain('later');
+    expect(due.textContent).not.toContain('settled');
+    expect(screen.getByRole('button', { name: /^Overdue, was due Yesterday/ })).toBeTruthy();
+  });
+
+  it('ticks a due item in place', async () => {
+    const puts: string[] = [];
+    setSync({ online: true });
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') puts.push(JSON.parse(String(init.body)).body);
+      return new Response('{}', { status: 200 });
+    }));
+    setup();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Mark done: rent' }));
+    await vi.waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]).toBe('- [x] rent 📅 2026-10-24\n- [ ] phone 📅 2026-10-25 ⏰ 09:00\n- [ ] later 📅 2026-10-30\n- [x] settled 📅 2026-10-25');
+  });
 });
+

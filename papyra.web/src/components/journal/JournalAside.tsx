@@ -1,12 +1,17 @@
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { BookOpen, FileText, ListChecks, ListPlus } from 'lucide-react';
+import { BookOpen, CalendarClock, FileText, ListChecks, ListPlus } from 'lucide-react';
 import { useNotes } from '../../hooks/useNotes';
 import { useToast } from '../../lib/toastContext';
 import { useBridgeAttached, useBridgeDraft, type JournalBridge } from '../../lib/journalBridge';
 import { isDay, longDate, shortDate } from '../../lib/journalDay';
 import { linkTargets } from '../../lib/linkedNotes';
 import { openItemCount } from '../../lib/journalText';
+import { parseChecklistLines, setItemMark } from '../../lib/checklist';
+import { useTodoToday } from '../../hooks/useTodoToday';
+import { useTodoWrite } from '../../hooks/useTodoWrite';
+import { useT } from '../../i18n/store';
+import DueChip from '../DueChip';
 import BusyButton from '../BusyButton';
 import OnThisDay from './OnThisDay';
 import type { Note } from '../../types/note';
@@ -34,6 +39,9 @@ export default function JournalAside({ bridge, date, writable }: Props) {
   const draft = useBridgeDraft(bridge);
   const attached = useBridgeAttached(bridge);
   const { toast } = useToast();
+  const t = useT();
+  const today = useTodoToday();
+  const write = useTodoWrite();
 
   const live = useMemo(
     () => (notes ?? []).filter((n) => !n.trashed && !n.archived && !n.secure && n.kind !== 'inbox'),
@@ -46,6 +54,17 @@ export default function JournalAside({ bridge, date, writable }: Props) {
       .sort((a, b) => b.note.updated.localeCompare(a.note.updated)),
     [live],
   );
+  const dueNow = useMemo(() => {
+    const rows: { key: string; note: Note; line: number; text: string; due: string; dueTime: string | null }[] = [];
+    for (const n of live) {
+      if (n.kind !== 'todo') continue;
+      for (const i of parseChecklistLines(n.body)) {
+        if (i.checked || !i.due || i.due > today) continue;
+        rows.push({ key: `${n.id}:${i.line}`, note: n, line: i.line, text: i.text, due: i.due, dueTime: i.dueTime ?? null });
+      }
+    }
+    return rows.sort((a, b) => a.due.localeCompare(b.due) || (a.dueTime ?? '99').localeCompare(b.dueTime ?? '99') || a.line - b.line);
+  }, [live, today]);
   const recent = useMemo(
     () => live.filter((n) => n.kind === 'note').sort((a, b) => b.updated.localeCompare(a.updated)).slice(0, SHOWN),
     [live],
@@ -100,8 +119,33 @@ export default function JournalAside({ bridge, date, writable }: Props) {
     );
   };
 
+  function tickDue(row: (typeof dueNow)[number]) {
+    const lines = row.note.body.split('\n');
+    lines[row.line] = setItemMark(lines[row.line], true);
+    void write(row.note, lines.join('\n')).catch(() => toast('Couldn’t update the to-do.'));
+  }
+
   const body = (
     <>
+      {dueNow.length > 0 && (
+        <section aria-label={t('journal.aside.dueAria')} className="journal-aside__section">
+          <h2 className="journal-aside__head"><CalendarClock size={14} aria-hidden="true" /> {t('journal.aside.dueHead')}</h2>
+          <ul className="journal-aside__list">
+            {dueNow.slice(0, SHOWN).map((row) => (
+              <li key={row.key} className="journal-aside__row">
+                <button
+                  type="button" className="journal-aside__tick" role="checkbox" aria-checked={false}
+                  aria-label={t('journal.aside.dueTick', { item: row.text })} onClick={() => tickDue(row)}
+                />
+                <Link to={`/note/${encodeURIComponent(row.note.id)}`} className="journal-aside__title" data-tooltip={row.note.title}>{row.text}</Link>
+                <DueChip due={row.due} dueTime={row.dueTime} today={today} item={row.text} disabled onChange={() => undefined} />
+              </li>
+            ))}
+          </ul>
+          {dueNow.length > SHOWN && <Link to="/todo?view=due" className="journal-aside__more">{t('journal.aside.dueMore')}</Link>}
+        </section>
+      )}
+
       <section aria-label="Open to-dos" className="journal-aside__section">
         <h2 className="journal-aside__head"><ListChecks size={14} aria-hidden="true" /> Open to-dos</h2>
         {todos.length === 0 ? (

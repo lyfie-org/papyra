@@ -1,9 +1,47 @@
+import { useState } from 'react';
 import { AlertTriangle, Lock } from 'lucide-react';
 import { useNotificationPrefs, useSaveNotificationPrefs, type NotificationEvent } from '../hooks/useInstanceConfig';
 import { CHANNEL_NAMES, CHAT_CHANNELS, useDestinations } from '../hooks/useChannels';
+import { useSaveTodoSettings, useTodoSettings } from '../hooks/useTodoSettings';
+import BusyButton from './BusyButton';
 import LoadingBar from './LoadingBar';
+import SettingRow from './SettingRow';
 import './NotificationSettings.css';
 import { useT } from '../i18n/store';
+
+function TodoDigestRow() {
+  const t = useT();
+  const { data } = useTodoSettings();
+  const save = useSaveTodoSettings();
+  const [clock, setClock] = useState<string | null>(null);
+  if (!data) return null;
+  return (
+    <SettingRow label={t('todo.digest.label')} value={data.digestTime} hint={t('todo.digest.hint')} id="todo-digest-time">
+      {(close) => (
+        <>
+          <input
+            type="time" className="settings__select" aria-label={t('todo.digest.label')}
+            defaultValue={data.digestTime} onChange={(e) => setClock(e.target.value)}
+          />
+          <div className="settings__form-actions">
+            <BusyButton
+              type="button" className="settings__btn" busyLabel={t('todo.digest.saving')}
+              onClick={async () => {
+                if (clock) {
+                  try { await save.mutateAsync({ digestTime: clock }); } catch { return; }
+                }
+                setClock(null);
+                close();
+              }}
+            >{t('todo.digest.save')}</BusyButton>
+            <button type="button" className="settings__btn settings__btn--quiet" onClick={() => { setClock(null); close(); }}>{t('todo.digest.cancel')}</button>
+          </div>
+          {save.isError && <p className="settings__error" role="alert">{t('todo.digest.error')}</p>}
+        </>
+      )}
+    </SettingRow>
+  );
+}
 
 /**
  * Everything Papyra can tell you about, grouped, one switch each.
@@ -121,6 +159,7 @@ export default function NotificationSettings() {
               );
             })}
           </ul>
+          {group.id === 'todo' && <TodoDigestRow />}
         </section>
       ))}
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { openCount, parseChecklist, itemLabel, parseChecklistLines, readItemText, setItemMark } from './checklist';
+import { openCount, parseChecklist, itemLabel, parseChecklistLines, readItemText, setDueOnLine, setItemDue, setItemMark } from './checklist';
 
 // The same body as ChecklistTests.Parse_ReadsItemsInOrder_AtAnyDepth_SkippingFencedCode (C#).
 describe('parseChecklist', () => {
@@ -98,3 +98,38 @@ describe('itemLabel', () => {
     expect(itemLabel({ text: 'milk' })).toBe('milk');
   });
 });
+
+describe('setItemDue', () => {
+  const cases: [string, string | null, string | null, string][] = [
+    ['- [ ] milk', '2026-11-05', null, '- [ ] milk 📅 2026-11-05'],
+    ['- [ ] milk', '2026-11-05', '07:30', '- [ ] milk 📅 2026-11-05 ⏰ 07:30'],
+    ['- [ ] milk 📅 2026-11-01', '2026-11-05', null, '- [ ] milk 📅 2026-11-05'],
+    ['- [ ] milk 📅 2026-11-01 ⏰ 09:00', '2026-11-05', null, '- [ ] milk 📅 2026-11-05'],
+    ['- [ ] milk 📅 2026-11-01 ⏰ 09:00', null, null, '- [ ] milk'],
+    ['- [ ] milk 📅 2026-11-01', '2026-11-05', '10:00', '- [ ] milk 📅 2026-11-05 ⏰ 10:00'],
+    ['- [x] milk ^ab12cd34', '2026-11-05', null, '- [x] milk 📅 2026-11-05 ^ab12cd34'],
+    ['- [ ] milk 📅 2026-11-01 ^ab12cd34', '2026-11-05', '08:00', '- [ ] milk 📅 2026-11-05 ⏰ 08:00 ^ab12cd34'],
+    ['- [ ] milk 📅 2026-11-01 ^ab12cd34', null, null, '- [ ] milk ^ab12cd34'],
+    ['  - [ ] milk   ', '2026-11-05', null, '  - [ ] milk 📅 2026-11-05'],
+    ['- [ ] milk\r', '2026-11-05', null, '- [ ] milk 📅 2026-11-05\r'],
+    ['- [ ] fix 📅 2026-02-30', '2026-03-01', null, '- [ ] fix 📅 2026-03-01'],
+  ];
+  it.each(cases)('%s', (line, due, time, expected) => {
+    expect(setItemDue(line, due, time)).toBe(expected);
+  });
+
+  it('round-trips through the parser', () => {
+    const line = setItemDue('- [ ] Call the bank ^ab12cd34', '2026-11-05', '14:30');
+    const [item] = parseChecklist(line);
+    expect(item).toMatchObject({ text: 'Call the bank', due: '2026-11-05', dueTime: '14:30' });
+    expect(setItemDue(line, null, null)).toBe('- [ ] Call the bank ^ab12cd34');
+  });
+
+  it('changes one line of a body and nothing else', () => {
+    const body = 'Intro\n\n- [ ] a\n- [x] b 📅 2026-11-05\n\n```\n- [ ] c\n```';
+    expect(setDueOnLine(body, 2, '2026-12-01', null)).toBe('Intro\n\n- [ ] a 📅 2026-12-01\n- [x] b 📅 2026-11-05\n\n```\n- [ ] c\n```');
+    expect(setDueOnLine(body, 3, null, null)).toBe('Intro\n\n- [ ] a\n- [x] b\n\n```\n- [ ] c\n```');
+    expect(setDueOnLine(body, 99, '2026-12-01', null)).toBe(body);
+  });
+});
+

@@ -85,3 +85,25 @@
 }
 .journal-aside__chip:hover { background: var(--accent-border); }
 .journal-aside__chip--day { font-family: var(--mono); }
+
+.journal-aside__tick {
+  position: relative;
+  isolation: isolate;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: -3px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.journal-aside__tick::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  z-index: -1;
+  border: 1.5px solid var(--text);
+  border-radius: 5px;
+}
+.journal-aside__tick:hover::before { border-color: var(--accent); background: var(--accent-bg); }

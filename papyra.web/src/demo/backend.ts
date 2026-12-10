@@ -13,6 +13,8 @@
 import type { Note } from '../types/note';
 import { setSync } from '../lib/syncStatus';
 import { stripBlockAnchors } from '../lib/plainText';
+import { parseChecklist } from '../lib/checklist';
+import { todayIn } from '../lib/journalDay';
 import { getState, loadState, mutate, nextId, recountCategories } from './store';
 import { CHAT_FALLBACK, CHAT_SCRIPT, DEMO_USER } from './seed';
 import { journalRoutes, journalSearchHits } from './journal';
@@ -43,7 +45,8 @@ const sameContent = (body: string): string =>
 /** For the parts that genuinely cannot exist without a server. */
 // Settings → Notifications. The real list comes from the server's catalog; the
 // demo carries a representative slice of it so the screen can be tried out.
-const demoNotifyOff: Record<string, boolean> = { 'data.backup_succeeded': true };
+const demoNotifyOff: Record<string, boolean> = { 'data.backup_succeeded': true, 'todo.overdue': true };
+let demoDigestTime = '08:00';
 const DEMO_EVENTS = [
   ['security.new_sign_in', 'security', 'New sign-in', 'Someone signed in from a browser or device your account hasn’t seen before.', true],
   ['security.password_changed', 'security', 'Password changed', 'Your password was changed or reset.', true],
@@ -53,6 +56,9 @@ const DEMO_EVENTS = [
   ['data.export', 'data', 'Notes exported', 'A copy of all your notes was downloaded — so you’d know if it wasn’t you.', false],
   ['data.backup_failed', 'data', 'Backup failed', 'Your git backup stopped working. Sent once, not on every retry.', false],
   ['data.backup_succeeded', 'data', 'Backup succeeded', 'Each time your git backup pushes new changes.', false],
+  ['todo.due_today', 'todo', 'To-dos due today', 'A morning summary of the items on your to-do lists that are due today.', false],
+  ['todo.overdue', 'todo', 'Overdue to-dos', 'Once, the day after an item’s due date passes without it being ticked.', false],
+  ['todo.due_now', 'todo', 'To-dos due now', 'At the time you gave an item (⏰ 14:30), if it is still open.', false],
   ['collab.mention', 'collab', 'Mentions', 'Someone @mentions you in one of their notes.', false],
   ['collab.shared', 'collab', 'Shared with you', 'Someone shares a note with you, or gives you edit access.', false],
 ] as const;
@@ -64,6 +70,7 @@ const demoNotificationPrefs = () => ({
   groups: [
     { id: 'security', label: 'Security & account' },
     { id: 'data', label: 'Your notes & backups' },
+    { id: 'todo', label: 'Your to-dos' },
     { id: 'collab', label: 'Other people' },
   ],
   events: DEMO_EVENTS.map(([id, group, label, description, critical]) => ({
@@ -214,6 +221,33 @@ const routes: Route[] = [
   // ---------------------------------------------------------------- identity
   ['GET', /^\/api\/auth\/me$/, () => json(DEMO_USER)],
   ['GET', /^\/api\/auth\/providers$/, () => json({ password: true, oidc: null })],
+  ['GET', /^\/api\/todos\/due$/, ({ request }) => {
+    const q = new URL(request.url, 'http://demo.local').searchParams;
+    const from = q.get('from');
+    const to = q.get('to');
+    const done = q.get('done') === 'true';
+    const limit = Math.min(Math.max(Number(q.get('limit')) || 500, 1), 2000);
+    const items = live()
+      .filter((n) => n.kind === 'todo' && !n.archived && !n.secure)
+      .flatMap((n) => parseChecklist(n.body)
+        .filter((i) => i.due && (done || !i.checked) && (!from || i.due >= from) && (!to || i.due <= to))
+        .map((i) => ({ noteId: n.id, title: n.title, index: i.index, text: i.text, checked: i.checked, due: i.due as string, dueTime: i.dueTime ?? null })))
+      .sort((a, b) => a.due.localeCompare(b.due) || (a.dueTime === null ? 1 : 0) - (b.dueTime === null ? 1 : 0)
+        || (a.dueTime ?? '').localeCompare(b.dueTime ?? '') || a.title.localeCompare(b.title) || a.index - b.index);
+    return json({
+      today: todayIn(new Date(), undefined, getState().journalPrefs.dayStartsAt), from, to,
+      total: items.length, truncated: items.length > limit, items: items.slice(0, limit),
+    });
+  }],
+  ['GET', /^\/api\/todos\/settings$/, () => json({ digestTime: demoDigestTime })],
+  ['PUT', /^\/api\/todos\/settings$/, async ({ body }) => {
+    const next = await body() as { digestTime?: string };
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(next.digestTime ?? '')) {
+      return json({ error: 'digestTime must be a time like 08:00.', code: 'invalid' }, 422);
+    }
+    demoDigestTime = next.digestTime as string;
+    return json({ digestTime: demoDigestTime });
+  }],
   ['GET', /^\/api\/auth\/notifications$/, () => json(demoNotificationPrefs())],
   ['PUT', /^\/api\/auth\/notifications$/, async ({ body }) => {
     const next = await body() as { events?: { id: string; enabled: boolean; channel?: string }[] };

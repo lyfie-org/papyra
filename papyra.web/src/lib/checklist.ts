@@ -103,6 +103,31 @@ export function itemLabel(i: { text: string; due?: string | null; dueTime?: stri
   return i.due ? `${i.text} 📅 ${i.due}${i.dueTime ? ` ⏰ ${i.dueTime}` : ''}` : i.text;
 }
 
+const TOKEN_TAIL = /[ \t]+📅\uFE0F?[ \t]*\d{4}-\d{2}-\d{2}(?:[ \t]+⏰\uFE0F?[ \t]*\d{2}:\d{2})?$/u;
+const ANCHOR_TAIL = /[ \t]+\^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+
+export function setItemDue(line: string, due: string | null, time: string | null): string {
+  const cr = line.endsWith('\r') ? '\r' : '';
+  let body = line.replace(/\r$/, '').replace(/[ \t]+$/, '');
+  let anchor = '';
+  const a = ANCHOR_TAIL.exec(body);
+  if (a) {
+    anchor = a[0];
+    body = body.slice(0, a.index);
+  }
+  const t = TOKEN_TAIL.exec(body);
+  if (t) body = body.slice(0, t.index);
+  const token = due ? ` 📅 ${due}${time ? ` ⏰ ${time}` : ''}` : '';
+  return `${body}${token}${anchor}${cr}`;
+}
+
+export function setDueOnLine(markdown: string, line: number, due: string | null, time: string | null): string {
+  const lines = markdown.split('\n');
+  if (line < 0 || line >= lines.length) return markdown;
+  lines[line] = setItemDue(lines[line], due, time);
+  return lines.join('\n');
+}
+
 export function openCount(items: readonly ChecklistItem[]): number {
   return items.reduce((n, i) => n + (i.checked ? 0 : 1), 0);
 }

@@ -1,4 +1,4 @@
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, ListChecks } from 'lucide-react';
 import { useNotes } from '../hooks/useNotes';
 import DraggableNoteGrid from '../components/DraggableNoteGrid';
@@ -7,11 +7,18 @@ import { createDraft } from '../lib/noteDrafts';
 import './TodoPage.css';
 import LoadingBar from '../components/LoadingBar';
 import { useT } from '../i18n/store';
+import DueLens from '../components/DueLens';
 
 export default function TodoPage() {
   const t = useT();
   const { data: notes, isLoading, isError } = useNotes();
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const view = params.get('view') === 'due' ? 'due' : 'lists';
+
+  function show(next: 'lists' | 'due') {
+    setParams(next === 'due' ? { view: 'due' } : {}, { replace: true });
+  }
 
   const todos = (notes ?? []).filter(n => n.kind === 'todo' && !n.trashed && !n.archived);
 
@@ -25,6 +32,10 @@ export default function TodoPage() {
     <section className="todo-page">
       <header className="todo-page__head">
         <h1 className="page-title todo-page__title">To Do</h1>
+        <div className="todo-page__views" role="group" aria-label={t('todo.view.label')}>
+          <button type="button" className="todo-page__view" aria-pressed={view === 'lists'} onClick={() => show('lists')}>{t('todo.view.lists')}</button>
+          <button type="button" className="todo-page__view" aria-pressed={view === 'due'} onClick={() => show('due')}>{t('todo.view.due')}</button>
+        </div>
         <button type="button" className="todo-page__new" onClick={createTodo}>
           <Plus size={18} /> New list
         </button>
@@ -32,7 +43,8 @@ export default function TodoPage() {
 
       {isLoading && <LoadingBar label="Loading to-dos" />}
       {isError && <p className="todo-page__status">{t('common.serverUnreachable')}</p>}
-      {!isLoading && !isError && todos.length === 0 && (
+      {!isLoading && !isError && view === 'due' && <DueLens notes={notes ?? []} />}
+      {!isLoading && !isError && view === 'lists' && todos.length === 0 && (
         <EmptyState
           icon={ListChecks}
           title="No to-do lists yet"
@@ -43,7 +55,7 @@ export default function TodoPage() {
       )}
 
       {/* Same desk as Notes: drag to arrange, tick to select many, pin to the top. */}
-      {todos.length > 0 && (
+      {view === 'lists' && todos.length > 0 && (
         <div className="todo-grid">
           <DraggableNoteGrid notes={notes ?? []} todosOnly collapseScope="todo" />
         </div>
