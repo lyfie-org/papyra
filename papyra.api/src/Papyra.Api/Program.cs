@@ -231,6 +231,9 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<MediaJobQueue>());
 // Read-it-later web archiver: SSRF-guarded background fetch of URLs found in notes.
 // Singleton so the note-write endpoint enqueues onto the same instance the worker drains.
 builder.Services.AddSingleton<WebArchiverService>();
+builder.Services.AddSingleton<ClipLedger>();
+builder.Services.AddSingleton<IClipFetcher, PublicClipFetcher>();
+builder.Services.AddSingleton<CaptureSink>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<WebArchiverService>());
 
 // Event-driven outbound webhooks (HMAC-signed). Singleton so the note-write endpoint
@@ -548,6 +551,10 @@ const string ClientLogRateLimit = "client-logs";
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy(ClipEndpoints.RateLimit, ctx =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            ctx.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     options.AddPolicy(UserSearchRateLimit, ctx =>
         RateLimitPartition.GetFixedWindowLimiter(
             ctx.User.FindFirstValue(ClaimTypes.NameIdentifier)
@@ -1055,7 +1062,7 @@ app.Use(async (context, next) =>
 
         if (token.Length > 0)
         {
-            var hash = Sha256Hex(token);
+            var hash = Sha256Hex(ApiKeyScopes.HashedForm(token));
             var db = context.RequestServices.GetRequiredService<AppDbContext>();
             var key = await db.ApiKeys.FirstOrDefaultAsync(k => k.TokenHash == hash, context.RequestAborted);
             if (key is not null)
@@ -1220,13 +1227,25 @@ app.Use(async (context, next) =>
         var scope = ApiKeyScopes.Normalize(context.User.FindFirstValue(ApiKeyScopes.ClaimType));
         var path = context.Request.Path;
         var inJournal = path.StartsWithSegments("/api/journal");
-        var allowed = scope == ApiKeyScopes.Journal
-            ? inJournal || path.StartsWithSegments("/health")
-            : !inJournal && !JournalPaths.NamesAnEntry(path.Value + context.Request.QueryString.Value);
+        var allowed = scope switch
+        {
+            ApiKeyScopes.Journal => inJournal || path.StartsWithSegments("/health"),
+            ApiKeyScopes.Capture => path.StartsWithSegments("/api/clip") || path.StartsWithSegments("/health"),
+            _ => !inJournal && !JournalPaths.NamesAnEntry(path.Value + context.Request.QueryString.Value),
+        };
         if (!allowed)
         {
             await Results.Json(
-                new { error = scope == ApiKeyScopes.Journal ? "This key can only use the journal." : "This key can't reach the journal.", code = "key_scope" },
+                new
+                {
+                    error = scope switch
+                    {
+                        ApiKeyScopes.Journal => "This key can only use the journal.",
+                        ApiKeyScopes.Capture => "This key can only save clips.",
+                        _ => "This key can't reach the journal.",
+                    },
+                    code = "key_scope",
+                },
                 statusCode: StatusCodes.Status403Forbidden).ExecuteAsync(context);
             return;
         }
@@ -4531,7 +4550,12 @@ keys.MapPost("/", async (
     var secret = Convert.ToBase64String(raw).Replace("+", "").Replace("/", "").Replace("=", "");
     var scope = ApiKeyScopes.Normalize(body.Scope);
     // A journal key's token announces itself, so a pasted one is recognisable.
-    var token = scope == ApiKeyScopes.Journal ? $"{ApiKeyScopes.JournalTokenPrefix}_{secret}" : $"papyra_{secret}";
+    var token = scope switch
+    {
+        ApiKeyScopes.Journal => $"{ApiKeyScopes.JournalTokenPrefix}_{secret}",
+        ApiKeyScopes.Capture => $"{ApiKeyScopes.CaptureTokenPrefix}_{secret}",
+        _ => $"papyra_{secret}",
+    };
     var prefix = token[..14];
 
     var key = new ApiKey
@@ -4539,7 +4563,7 @@ keys.MapPost("/", async (
         UserId = uid,
         Name = name,
         Prefix = prefix,
-        TokenHash = Sha256Hex(token),
+        TokenHash = Sha256Hex(ApiKeyScopes.HashedForm(token)),
         CreatedUtc = DateTime.UtcNow,
         Scope = scope,
     };
@@ -4549,11 +4573,14 @@ keys.MapPost("/", async (
     if (await db.Users.FindAsync([uid], ct) is { } owner)
         email.NotifyInBackground(owner, NotificationCatalog.ApiKeyCreated,
             "A new API key was created on your Papyra account",
-            (scope == ApiKeyScopes.Journal
-                ? "A key that can read and append to your journal from scripts and other apps was just created.\n\n"
-                : "A key that can read and change your notes from scripts and other apps was just created.\n\n")
+            (scope switch
+            {
+                ApiKeyScopes.Journal => "A key that can read and append to your journal from scripts and other apps was just created.\n\n",
+                ApiKeyScopes.Capture => "A key that can save new clips into your notes, and nothing else, was just created.\n\n",
+                _ => "A key that can read and change your notes from scripts and other apps was just created.\n\n",
+            })
             + "If that wasn't you, delete it under Settings → API Keys and change your password.",
-            [new("Key name", name), new("Reach", scope == ApiKeyScopes.Journal ? "Journal only" : "Notes"), new("Starts with", prefix), .. RequestDetails(owner, http)]);
+            [new("Key name", name), new("Reach", scope switch { ApiKeyScopes.Journal => "Journal only", ApiKeyScopes.Capture => "Save clips only", _ => "Notes" }), new("Starts with", prefix), .. RequestDetails(owner, http)]);
 
     // token is shown to the caller this once, never persisted in the clear.
     return Results.Ok(new { key.Id, key.Name, key.Prefix, key.CreatedUtc, key.Scope, token });
@@ -7558,6 +7585,7 @@ app.MapJournalExport();
 app.MapUpdates();
 app.MapChecklist();
 app.MapTodos();
+app.MapClip();
 app.MapFallback("{*path:nonfile}", async (HttpContext context) =>
 {
     if (!await appShell.TryServeIndexAsync(context)) context.Response.StatusCode = StatusCodes.Status404NotFound;

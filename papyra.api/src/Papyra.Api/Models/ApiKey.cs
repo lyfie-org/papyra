@@ -15,8 +15,9 @@ public class ApiKey
     public DateTime CreatedUtc { get; set; }
     public DateTime? LastUsedUtc { get; set; }
     // What the key may reach: "notes" (everything but the journal — the default,
-    // and what every key made before scopes existed is) or "journal" (the
-    // journal API and nothing else). See ApiKeyScopes.
+    // and what every key made before scopes existed is), "journal" (the
+    // journal API and nothing else) or "capture" (save new clips, nothing else).
+    // See ApiKeyScopes.
     public string Scope { get; set; } = ApiKeyScopes.Notes;
 }
 
@@ -24,6 +25,7 @@ public static class ApiKeyScopes
 {
     public const string Notes = "notes";
     public const string Journal = "journal";
+    public const string Capture = "capture";
 
     /// <summary>The claim the API-key middleware adds beside the user's own.</summary>
     public const string ClaimType = "papyra:api_key_scope";
@@ -31,6 +33,15 @@ public static class ApiKeyScopes
     /// <summary>A journal key's visible prefix, so a pasted token is recognisable.</summary>
     public const string JournalTokenPrefix = "papyra_j";
 
-    public static string Normalize(string? scope) =>
-        string.Equals(scope?.Trim(), Journal, StringComparison.OrdinalIgnoreCase) ? Journal : Notes;
+    public const string CaptureTokenPrefix = "papyra_c";
+
+    public static string Normalize(string? scope)
+    {
+        var s = scope?.Trim();
+        if (string.Equals(s, Journal, StringComparison.OrdinalIgnoreCase)) return Journal;
+        return string.Equals(s, Capture, StringComparison.OrdinalIgnoreCase) ? Capture : Notes;
+    }
+
+    public static string HashedForm(string token) =>
+        token.StartsWith(CaptureTokenPrefix + "_", StringComparison.Ordinal) ? "capture:" + token : token;
 }
