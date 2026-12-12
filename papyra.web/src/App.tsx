@@ -17,6 +17,8 @@ import ChoosePasswordPage from './pages/ChoosePasswordPage';
 import SetUpAuthenticatorPage from './pages/SetUpAuthenticatorPage';
 import SharedNotePage from './pages/SharedNotePage';
 import LoginPage from './pages/LoginPage';
+import ConnectClipperPage from './pages/ConnectClipperPage';
+import { pendingResume, rememberForSignIn } from './lib/resumeAfterSignIn';
 import SetupPage from './pages/SetupPage';
 import ThemeAccountSync from './components/ThemeAccountSync';
 import { useAuth } from './hooks/useAuth';
@@ -38,6 +40,7 @@ function RequireAuth() {
   const { state, user, retry } = useAuth();
   const queryClient = useQueryClient();
   const wasAuthed = useRef(false);
+  const at = useLocation();
 
   // A session can end without anyone pressing Sign out — it expires, or an admin
   // deletes the account, and the next request 401s. That drops us here with the
@@ -53,7 +56,10 @@ function RequireAuth() {
 
   if (state === 'loading') return <div className="app-bootstrap"><LoadingBar label="Loading Papyra" /></div>;
   if (state === 'setup') return <Navigate to="/setup" replace />;
-  if (state === 'login') return <Navigate to="/login" replace />;
+  if (state === 'login') {
+    rememberForSignIn(at.pathname, at.search);
+    return <Navigate to="/login" replace />;
+  }
   if (state === 'error') {
     return (
       <ErrorScreen
@@ -76,6 +82,8 @@ function RequireAuth() {
   if (user?.mustChangePassword) return <ChoosePasswordPage username={user.username} />;
   // Every account has an authenticator; the server refuses the rest until there is one.
   if (user?.mustSetUpTotp) return <SetUpAuthenticatorPage username={user.username} />;
+  const resume = pendingResume();
+  if (resume && at.pathname !== '/connect-clipper') return <Navigate to={resume} replace />;
   return (
     <FocusProvider>
       <ThemeAccountSync key={user?.id} />
@@ -123,6 +131,7 @@ export default function App() {
         {/* A copied link to a note: opens it for its owner or anyone it's shared with. */}
         <Route path="n/:owner/:noteId" element={<OpenNoteLinkPage />} />
         <Route path="vault" element={<VaultPage />} />
+        <Route path="connect-clipper" element={<ConnectClipperPage />} />
         <Route path="archive" element={<ArchivePage />} />
         <Route path="trash" element={<TrashPage />} />
         <Route path="settings" element={<SettingsPage />} />

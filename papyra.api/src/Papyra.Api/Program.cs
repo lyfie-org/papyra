@@ -232,6 +232,7 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<MediaJobQueue>());
 // Singleton so the note-write endpoint enqueues onto the same instance the worker drains.
 builder.Services.AddSingleton<WebArchiverService>();
 builder.Services.AddSingleton<ClipLedger>();
+builder.Services.AddSingleton<ClipPairingStore>();
 builder.Services.AddSingleton<IClipFetcher, PublicClipFetcher>();
 builder.Services.AddSingleton<CaptureSink>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<WebArchiverService>());
@@ -537,6 +538,7 @@ builder.Services.AddSingleton<LoginThrottle>();
 builder.Services.AddSingleton<EmailSender>();
 builder.Services.AddHostedService<EmailOutboxService>();
 
+const string ClipPairRateLimit = "clip-pair";
 const string UserSearchRateLimit = "user-search";
 const string AuthRateLimit = "auth";
 const string PreviewRateLimit = "previews";
@@ -551,6 +553,10 @@ const string ClientLogRateLimit = "client-logs";
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy(ClipPairRateLimit, ctx =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     options.AddPolicy(ClipEndpoints.RateLimit, ctx =>
         RateLimitPartition.GetFixedWindowLimiter(
             ctx.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
@@ -4531,24 +4537,80 @@ keys.MapPost("/", async (
 {
     var uid = int.Parse(Uid(user));
     var name = string.IsNullOrWhiteSpace(body.Name) ? "Untitled key" : body.Name.Trim();
+    if (await ConfirmKeyOwnerAsync(uid, body.Code, db, stepUp, throttle, ct) is { } refused) return refused;
 
+    var (key, token) = await IssueApiKeyAsync(uid, name, ApiKeyScopes.Normalize(body.Scope), db, email, http, ct);
+
+    // token is shown to the caller this once, never persisted in the clear.
+    return Results.Ok(new { key.Id, key.Name, key.Prefix, key.CreatedUtc, key.Scope, token });
+})
+    .WithSummary("Create API key")
+    .WithDescription("Generates a personal access token. The raw token is returned once — store it; only its hash is kept.");
+
+keys.MapPost("/pair", async (
+    ClipPairWrite body, ClaimsPrincipal user, AppDbContext db, EmailSender email, HttpContext http,
+    StepUpService stepUp, LoginThrottle throttle, ClipPairingStore pairing, CancellationToken ct) =>
+{
+    if (user.Identity?.AuthenticationType == "ApiKey")
+        return Results.Json(new { error = "Connecting an extension takes a signed-in person.", code = "key_forbidden" }, statusCode: StatusCodes.Status403Forbidden);
+    var challenge = body.Challenge?.Trim();
+    if (!ClipPairingStore.IsChallenge(challenge) || pairing.Has(challenge!))
+        return Results.UnprocessableEntity(new { error = "That connection link isn’t valid. Start again from the extension.", code = "invalid" });
+
+    var uid = int.Parse(Uid(user));
+    if (await ConfirmKeyOwnerAsync(uid, body.Code, db, stepUp, throttle, ct) is { } refused) return refused;
+
+    var name = string.IsNullOrWhiteSpace(body.Name) ? "Web clipper" : body.Name.Trim();
+    if (name.Length > 60) name = name[..60];
+    var (key, token) = await IssueApiKeyAsync(uid, name, ApiKeyScopes.Capture, db, email, http, ct);
+    if (!pairing.Put(challenge!, uid, token))
+    {
+        db.ApiKeys.Remove(key);
+        await db.SaveChangesAsync(ct);
+        return Results.Json(new { error = "Too many extensions are connecting. Try again in a few minutes.", code = "busy" }, statusCode: StatusCodes.Status429TooManyRequests);
+    }
+    return Results.Ok(new { key.Id, key.Name });
+})
+    .WithSummary("Allow a web clipper to connect")
+    .WithDescription("{ challenge, name?, code }: makes a save-only key for the extension that holds the matching secret. The key itself is only ever handed to that extension.");
+
+app.MapPost("/api/clip/pair", (ClipClaimWrite body, ClipPairingStore pairing) =>
+{
+    if (body.Verifier is not { Length: >= 32 and <= 200 } verifier)
+        return Results.UnprocessableEntity(new { error = "Say which connection.", code = "invalid" });
+    return pairing.Take(verifier) is { } token
+        ? Results.Ok(new { status = "ok", token = (string?)token })
+        : Results.Ok(new { status = "pending", token = (string?)null });
+})
+    .AllowAnonymous()
+    .RequireRateLimiting(ClipPairRateLimit)
+    .WithTags("Clip")
+    .WithSummary("Collect a web clipper's key")
+    .WithDescription("{ verifier }: answers with the key once the signed-in owner has allowed it, and only once.");
+
+async Task<IResult?> ConfirmKeyOwnerAsync(int uid, string? code, AppDbContext db, StepUpService stepUp, LoginThrottle throttle, CancellationToken ct)
+{
     // A key reads and writes everything, for as long as it lives: confirm it's you.
     var me = await db.Users.FindAsync([uid], ct);
     if (me is null) return Results.NotFound();
     var throttleKey = $"apikey:{uid}";
     if (throttle.IsLockedOut(throttleKey))
         return Results.Json(new { error = "Too many attempts. Try again later." }, statusCode: StatusCodes.Status429TooManyRequests);
-    if (!await stepUp.VerifyAsync(db, me, body.Code, ct))
+    if (!await stepUp.VerifyAsync(db, me, code, ct))
     {
         throttle.RecordFailure(throttleKey);
         return Results.Json(new { error = "That code didn’t match. Try the newest one.", field = "code" }, statusCode: StatusCodes.Status401Unauthorized);
     }
+    return null;
+}
 
+async Task<(ApiKey Key, string Token)> IssueApiKeyAsync(
+    int uid, string name, string scope, AppDbContext db, EmailSender email, HttpContext http, CancellationToken ct)
+{
     // 32 bytes of entropy → high enough that a plain SHA-256 (no per-row bcrypt) is
     // a safe, fast lookup key.
     var raw = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
     var secret = Convert.ToBase64String(raw).Replace("+", "").Replace("/", "").Replace("=", "");
-    var scope = ApiKeyScopes.Normalize(body.Scope);
     // A journal key's token announces itself, so a pasted one is recognisable.
     var token = scope switch
     {
@@ -4581,12 +4643,8 @@ keys.MapPost("/", async (
             })
             + "If that wasn't you, delete it under Settings → API Keys and change your password.",
             [new("Key name", name), new("Reach", scope switch { ApiKeyScopes.Journal => "Journal only", ApiKeyScopes.Capture => "Save clips only", _ => "Notes" }), new("Starts with", prefix), .. RequestDetails(owner, http)]);
-
-    // token is shown to the caller this once, never persisted in the clear.
-    return Results.Ok(new { key.Id, key.Name, key.Prefix, key.CreatedUtc, key.Scope, token });
-})
-    .WithSummary("Create API key")
-    .WithDescription("Generates a personal access token. The raw token is returned once — store it; only its hash is kept.");
+    return (key, token);
+}
 
 keys.MapDelete("/{id:int}", async (int id, ClaimsPrincipal user, AppDbContext db, CancellationToken ct) =>
 {
@@ -8380,6 +8438,8 @@ public sealed record UserSuggestion(string Username, string Name);
 
 // API key creation payload (just a human label).
 public sealed record ApiKeyWrite(string? Name, string? Code = null, string? Scope = null);
+public sealed record ClipPairWrite(string? Challenge, string? Name, string? Code);
+public sealed record ClipClaimWrite(string? Verifier);
 public sealed record RenameRequest(string? Name);
 public sealed record AdminProfileRequest(string? Username, string? Name, string? Email);
 

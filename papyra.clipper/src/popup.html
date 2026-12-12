@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Clip to Papyra</title>
+    <link rel="stylesheet" href="fonts/fonts.css" />
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="ui.css" />
+  </head>
+  <body class="popup">
+    <header class="head">
+      <h1 class="brand"><img src="icons/32.png" alt="" width="20" height="20" /> Papyra</h1>
+      <button type="button" class="quiet" id="settings">Settings</button>
+    </header>
+
+    <main>
+      <section id="connect" hidden>
+        <p class="text">Connect the clipper to your own Papyra server to start saving pages.</p>
+        <button type="button" class="primary" id="open-options">Connect</button>
+      </section>
+
+      <form id="form" hidden novalidate>
+        <fieldset class="modes">
+          <legend class="sr-only">What to save</legend>
+          <label><input type="radio" name="mode" value="article" /> <span>Article</span></label>
+          <label><input type="radio" name="mode" value="selection" /> <span>Selection</span></label>
+          <label><input type="radio" name="mode" value="bookmark" /> <span>Bookmark</span></label>
+        </fieldset>
+        <p class="hint" id="mode-hint" hidden></p>
+
+        <label class="field"><span>Title</span><input id="title" type="text" autocomplete="off" /></label>
+        <div class="pair">
+          <label class="field"><span>Collection</span><input id="collection" type="text" placeholder="Inbox" autocomplete="off" /></label>
+          <label class="field"><span>Tags</span><input id="tags" type="text" placeholder="reading, later" autocomplete="off" /></label>
+        </div>
+        <label class="field"><span>Your note</span><textarea id="note" rows="2"></textarea></label>
+        <label class="check" id="images-row"><input id="images" type="checkbox" /> <span>Save the pictures too</span></label>
+        <button type="submit" class="primary" id="clip">Clip</button>
+      </form>
+
+      <p class="status" id="status" role="status"></p>
+      <p><a id="open-note" class="link" target="_blank" rel="noreferrer" hidden>Open it</a></p>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>

@@ -159,5 +159,17 @@
   "todo.digest.save": "Save",
   "todo.digest.saving": "Saving…",
   "todo.digest.cancel": "Cancel",
-  "todo.digest.error": "Couldn’t save the time."
+  "todo.digest.error": "Couldn’t save the time.",
+  "clipper.connect.title": "Connect the web clipper",
+  "clipper.connect.unnamed": "A browser extension",
+  "clipper.connect.what": "“{name}” wants to save pages into your notes. It can only add new ones: it can’t read, change or delete anything.",
+  "clipper.connect.check": "Only allow it if the extension is showing this same code.",
+  "clipper.connect.allow": "Allow",
+  "clipper.connect.allowing": "Allowing…",
+  "clipper.connect.cancel": "Cancel",
+  "clipper.connect.done": "Connected. You can close this tab and go back to the extension.",
+  "clipper.connect.back": "Go to your notes",
+  "clipper.connect.invalid": "This connection link isn’t complete. Start again from the extension.",
+  "clipper.connect.failed": "Couldn’t connect the extension.",
+  "keys.scope.capture": "Saves clips only"
 }

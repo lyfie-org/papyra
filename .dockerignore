@@ -38,3 +38,4 @@ papyra.api/src/Papyra.Api/Data/media/
 papyra.api/**/appsettings.Development.json
 papyra.web/.env.development
 papyra.web/.env.local
+papyra.clipper/

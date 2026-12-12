@@ -2,6 +2,7 @@ packages:
   - papyra.web
   - papyra.app
   - papyra.collab
+  - papyra.clipper
 # esbuild's install script only unpacks its own platform binary, which its API
 # refuses to run without. Approved so Astro's toolchain works on a clean CI
 # checkout; every other package still has its scripts blocked by default.

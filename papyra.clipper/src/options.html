@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Papyra clipper settings</title>
+    <link rel="stylesheet" href="fonts/fonts.css" />
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="ui.css" />
+  </head>
+  <body class="options">
+    <main>
+      <h1 class="brand"><img src="icons/32.png" alt="" width="24" height="24" /> Papyra clipper</h1>
+      <p class="text">The clipper talks to your own Papyra server and nowhere else.</p>
+
+      <section id="connected" hidden>
+        <p class="text">Connected to <strong id="server-name"></strong></p>
+        <div class="actions">
+          <button type="button" class="primary" id="test">Test the connection</button>
+          <button type="button" class="quiet" id="disconnect">Disconnect</button>
+        </div>
+      </section>
+
+      <section id="setup" hidden>
+        <form id="connect-form" novalidate>
+          <label class="field"><span>Your server’s address</span><input id="server" type="url" placeholder="https://papyra.example.com" autocomplete="url" spellcheck="false" /></label>
+          <p class="warn" id="exposed" hidden></p>
+          <button type="submit" class="primary">Connect</button>
+        </form>
+
+        <div id="pairing" hidden>
+          <p class="text">Allow the clipper in the Papyra tab that opened. Check that it shows this code:</p>
+          <p class="code" id="code"></p>
+        </div>
+
+        <details class="manual">
+          <summary>Paste a clipper key instead</summary>
+          <form id="key-form" novalidate>
+            <label class="field"><span>Clipper key</span><input id="key" type="password" placeholder="papyra_c_…" autocomplete="off" spellcheck="false" /></label>
+            <button type="submit" class="quiet">Use this key</button>
+          </form>
+        </details>
+      </section>
+
+      <p class="status" id="status" role="status"></p>
+    </main>
+    <script src="options.js"></script>
+  </body>
+</html>

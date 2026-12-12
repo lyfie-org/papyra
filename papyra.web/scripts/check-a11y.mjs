@@ -103,6 +103,10 @@ const FLOWS = [
     await page.goto(`${ORIGIN}/demo/todo`);
     await page.waitForLoadState('networkidle');
   } },
+  { name: 'connect the web clipper', run: async (page) => {
+    await page.goto(`${ORIGIN}/demo/connect-clipper?challenge=${'abc123'.padEnd(64, '0')}&name=Clipper`);
+    await page.getByRole('button', { name: 'Allow' }).waitFor();
+  } },
   { name: 'to do due lens', run: async (page) => {
     await page.goto(`${ORIGIN}/demo/todo?view=due`);
     await page.locator('.due-lens__row').first().waitFor();

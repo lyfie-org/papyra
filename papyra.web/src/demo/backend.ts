@@ -264,6 +264,7 @@ const routes: Route[] = [
     async ({ body }) => json({ ...DEMO_USER, ...((await body()) as Record<string, unknown>) }),
   ],
   ['POST', /^\/api\/auth\/password$/, () => serverOnly('Changing your password')],
+  ['POST', /^\/api\/keys\/pair$/, () => serverOnly('Connecting the web clipper')],
   ['POST', /^\/api\/auth\/avatar$/, () => serverOnly('Uploading a picture')],
   ['GET', /^\/api\/auth\/totp$/, () => json({ enabled: true, authenticators: [{ id: 1, name: 'Phone', createdUtc: new Date().toISOString(), lastUsedUtc: null }] })],
   ['PUT', /^\/api\/auth\/totp\/login$/, () => serverOnly('Two-step sign-in')],

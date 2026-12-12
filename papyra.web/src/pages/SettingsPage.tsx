@@ -944,10 +944,11 @@ function EncryptedBackupSection() {
 }
 
 // ── API Keys ──────────────────────────────────────────────────────────────────────
-interface ApiKeyRow { id: number; name: string; prefix: string; createdUtc: string; lastUsedUtc: string | null; scope?: 'notes' | 'journal' }
+interface ApiKeyRow { id: number; name: string; prefix: string; createdUtc: string; lastUsedUtc: string | null; scope?: 'notes' | 'journal' | 'capture' }
 
 function KeysTab() {
   const confirm = useConfirm();
+  const t = useT();
   const queryClient = useQueryClient();
   const { data: keys, isLoading } = useQuery<ApiKeyRow[]>({
     queryKey: ['apiKeys'],
@@ -1035,7 +1036,7 @@ function KeysTab() {
         {(keys ?? []).map(k => (
           <div key={k.id} className={`setting-row${renamingKey === k.id ? ' is-open' : ''}`}><div className="setting-row__line">
             <div className="setting-row__text">
-              <span className="setting-row__value">{k.name} <code className="settings__key-prefix">{k.prefix}…</code>{k.scope === 'journal' && <span className="settings__key-scope">Journal only</span>}</span>
+              <span className="setting-row__value">{k.name} <code className="settings__key-prefix">{k.prefix}…</code>{k.scope === 'journal' && <span className="settings__key-scope">Journal only</span>}{k.scope === 'capture' && <span className="settings__key-scope">{t('keys.scope.capture')}</span>}</span>
               <span className="setting-row__hint">
                 Created {new Date(k.createdUtc).toLocaleDateString()} · {k.lastUsedUtc ? `last used ${new Date(k.lastUsedUtc).toLocaleDateString()}` : 'never used'}
               </span>

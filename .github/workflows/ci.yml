@@ -38,6 +38,7 @@ jobs:
       web: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.web == 'true' }}
       collab: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.collab == 'true' }}
       image: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.image == 'true' }}
+      clipper: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.clipper == 'true' }}
     steps:
       - name: Checkout
         if: github.event_name != 'workflow_dispatch'
@@ -69,6 +70,12 @@ jobs:
             collab:
               - *node
               - 'papyra.collab/**'
+            clipper:
+              - *node
+              - 'VERSION'
+              - 'papyra.clipper/**'
+              - 'papyra.web/src/styles/tokens.css'
+              - 'papyra.web/public/fonts/**'
             # Everything that goes into the image's API ↔ engine path. The SPA
             # is in the image too, but the web job already builds it, and the
             # release workflow smoke-tests the full image before publishing.
@@ -225,6 +232,35 @@ jobs:
       - name: Selftest the bundle
         run: pnpm run selftest
 
+  clipper:
+    name: Web clipper
+    needs: changes
+    if: needs.changes.outputs.clipper == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: papyra.clipper
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup pnpm workspace
+        uses: ./.github/actions/setup-pnpm
+        with:
+          install-args: --filter papyra-clipper...
+
+      - name: Type-check
+        run: pnpm run typecheck
+
+      - name: Lint
+        run: pnpm run lint
+
+      - name: Test
+        run: pnpm run test
+
+      - name: Build
+        run: pnpm run build
+
   # The real thing: build the image, boot it, and have two editors collaborate
   # through the API's /collab proxy with the engine the API spawned — concurrent
   # edits converge and land in the .md, a stale classic write is refused, and a
@@ -285,7 +321,7 @@ jobs:
   # cancelled job does not.
   ci-ok:
     name: CI passed
-    needs: [changes, backend, frontend, a11y, collab, e2e-collab]
+    needs: [changes, backend, frontend, a11y, collab, clipper, e2e-collab]
     if: always()
     runs-on: ubuntu-latest
     steps:

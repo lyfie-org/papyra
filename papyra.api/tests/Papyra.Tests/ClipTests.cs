@@ -375,6 +375,81 @@ public sealed class ClipTests
         Assert.Equal("capture", (await db.ApiKeys.SingleAsync()).Scope);
     });
 
+    private static string Verifier() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+
+    private static async Task<JsonElement> Claim(HttpClient c, string verifier)
+    {
+        var res = await c.PostAsJsonAsync("/api/clip/pair", new { verifier });
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        return await Json(res);
+    }
+
+    [Fact]
+    public Task Pairing_HandsTheKeyOnce_AndOnlyToWhoeverHoldsTheSecret() => WithAppAsync(async app =>
+    {
+        var extension = app.Factory.CreateClient();
+        var verifier = Verifier();
+        var challenge = ClipPairingStore.ChallengeOf(verifier);
+        Assert.Equal("pending", (await Claim(extension, verifier)).GetProperty("status").GetString());
+
+        var approved = await app.Client.PostAsJsonAsync("/api/keys/pair", new { challenge, name = "Clipper (Chrome)", code = await TestAuth.CodeAsync(app.Client) });
+        Assert.Equal(HttpStatusCode.OK, approved.StatusCode);
+        Assert.DoesNotContain("papyra_c_", await approved.Content.ReadAsStringAsync());
+
+        Assert.Equal("pending", (await Claim(extension, challenge)).GetProperty("status").GetString());
+        Assert.Equal("pending", (await Claim(extension, Verifier())).GetProperty("status").GetString());
+
+        var claimed = await Claim(extension, verifier);
+        Assert.Equal("ok", claimed.GetProperty("status").GetString());
+        var token = claimed.GetProperty("token").GetString()!;
+        Assert.StartsWith("papyra_c_", token);
+        Assert.Equal("pending", (await Claim(extension, verifier)).GetProperty("status").GetString());
+
+        var key = KeyClient(app, token);
+        Assert.Equal(HttpStatusCode.OK, (await key.GetAsync("/api/clip")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await key.GetAsync("/api/notes")).StatusCode);
+        var listed = await app.Client.GetFromJsonAsync<JsonElement>("/api/keys");
+        Assert.Equal("capture", listed[0].GetProperty("scope").GetString());
+        Assert.Equal("Clipper (Chrome)", listed[0].GetProperty("name").GetString());
+    });
+
+    [Fact]
+    public Task Pairing_NeedsASignedInPersonAndTheirCode() => WithAppAsync(async app =>
+    {
+        var challenge = ClipPairingStore.ChallengeOf(Verifier());
+        object Body(string? code, string? c = null) => new { challenge = c ?? challenge, code };
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await app.Factory.CreateClient().PostAsJsonAsync("/api/keys/pair", Body("000000"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await app.Client.PostAsJsonAsync("/api/keys/pair", Body("000000"))).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await app.Client.PostAsJsonAsync("/api/keys/pair", Body("000000", "not-a-hash"))).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await app.Factory.CreateClient().PostAsJsonAsync("/api/clip/pair", new { verifier = "short" })).StatusCode);
+
+        var notes = KeyClient(app, await NewKeyAsync(app, "notes"));
+        var refused = await notes.PostAsJsonAsync("/api/keys/pair", Body("000000"));
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        Assert.Equal("key_forbidden", (await Json(refused)).GetProperty("code").GetString());
+        var listed = await app.Client.GetFromJsonAsync<JsonElement>("/api/keys");
+        Assert.Equal(1, listed.GetArrayLength());
+    });
+
+    [Fact]
+    public void AnApprovedPairing_ExpiresIfNobodyCollectsIt()
+    {
+        var clock = new ManualClock();
+        var store = new ClipPairingStore(clock);
+        var verifier = Verifier();
+        Assert.True(store.Put(ClipPairingStore.ChallengeOf(verifier), 1, "papyra_c_x"));
+        Assert.False(store.Put(ClipPairingStore.ChallengeOf(verifier), 2, "papyra_c_y"));
+        clock.Now += ClipPairingStore.Lifetime;
+        Assert.Null(store.Take(verifier));
+    }
+
+    private sealed class ManualClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = new(2026, 11, 20, 0, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
     [Fact]
     public Task Appending_AddsToANote_AndRefusesWhatItMustNotTouch() => WithAppAsync(async app =>
     {
