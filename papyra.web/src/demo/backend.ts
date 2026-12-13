@@ -264,6 +264,21 @@ const routes: Route[] = [
     async ({ body }) => json({ ...DEMO_USER, ...((await body()) as Record<string, unknown>) }),
   ],
   ['POST', /^\/api\/auth\/password$/, () => serverOnly('Changing your password')],
+  ['POST', /^\/api\/clip$/, async ({ body }) => {
+    const clip = await body() as { url?: string; title?: string; selection?: string; note?: string; tags?: string[]; collection?: string };
+    if (!/^https?:\/\//i.test(clip.url ?? '')) return json({ error: 'url must be a web address that starts with http or https.', code: 'invalid' }, 422);
+    const content = [clip.note, `Source: [${new URL(clip.url!).host}](${clip.url})`, clip.selection && `> ${clip.selection}`].filter(Boolean).join('\n\n');
+    const same = live().find((n) => n.body === content);
+    if (same) return json({ id: same.id, created: false, images: 0 });
+    const id = `clip-${Date.now()}`;
+    mutate((s) => {
+      s.notes.unshift({
+        id, title: clip.title || new URL(clip.url!).host, tags: [clip.collection || 'Inbox', ...(clip.tags ?? [])], color: null,
+        pinned: false, archived: false, kind: 'note', trashed: false, trashedAt: null, secure: false, updated: now(), body: content,
+      });
+    });
+    return json({ id, created: true, images: 0 });
+  }],
   ['POST', /^\/api\/keys\/pair$/, () => serverOnly('Connecting the web clipper')],
   ['POST', /^\/api\/auth\/avatar$/, () => serverOnly('Uploading a picture')],
   ['GET', /^\/api\/auth\/totp$/, () => json({ enabled: true, authenticators: [{ id: 1, name: 'Phone', createdUtc: new Date().toISOString(), lastUsedUtc: null }] })],

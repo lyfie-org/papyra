@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   User as UserIcon, Palette, Database, Info, Camera,
-  Sun, Moon, Monitor, Upload, Download, KeyRound, Copy, Trash2, Lock, ShieldAlert,
+  Sun, Moon, Monitor, Upload, Download, KeyRound, Scissors, Copy, Trash2, Lock, ShieldAlert,
   Fingerprint, CheckCircle2, GitBranch, AlertTriangle, Bell, Mail, KeySquare, Send, UserPlus,
   Sparkles, Play, Cog, LockOpen, Eye, LogOut, X, Users, ScrollText, Repeat, Clock, Hand, BookOpen, FileText,
   DatabaseBackup, BellRing,
@@ -72,6 +72,7 @@ import { requestEmailCode } from '../lib/emailCode';
 import SsoSettings from '../components/SsoGuide';
 import AccountDetails from '../components/AccountDetails';
 import SettingRow, { SettingGroup } from '../components/SettingRow';
+import ClipperSettings from '../components/ClipperSettings';
 import NavOrderSetting from '../components/NavOrderSetting';
 import SessionsSection from '../components/SessionsSection';
 import RenameForm from '../components/RenameForm';
@@ -94,6 +95,7 @@ const NAV: { id: Tab; label: MessageKey; icon: typeof UserIcon }[] = [
   { id: 'security', label: 'settings.nav.security', icon: Fingerprint },
   { id: 'data', label: 'settings.nav.data', icon: Database },
   { id: 'keys', label: 'settings.nav.keys', icon: KeyRound },
+  { id: 'clipper', label: 'settings.nav.clipper', icon: Scissors },
   { id: 'sync', label: 'settings.nav.sync', icon: GitBranch },
   { id: 'about', label: 'settings.nav.about', icon: Info },
   { id: 'users', label: 'settings.nav.users', icon: Users },
@@ -214,6 +216,7 @@ export default function SettingsPage() {
           {tab === 'security' && <SecurityTab />}
           {tab === 'data' && <DataTab />}
           {tab === 'keys' && <KeysTab />}
+          {tab === 'clipper' && <ClipperSettings />}
           {tab === 'sync' && <SyncTab />}
           {tab === 'users' && isAdmin && <UsersPanel />}
           {tab === 'sso' && isAdmin && <SsoTab />}
@@ -961,7 +964,7 @@ function KeysTab() {
 
   const [name, setName] = useState('');
   // What the key may reach: everything but the journal, or the journal and nothing else.
-  const [scope, setScope] = useState<'notes' | 'journal'>('notes');
+  const [scope, setScope] = useState<'notes' | 'journal' | 'capture'>('notes');
   const [renamingKey, setRenamingKey] = useState<number | null>(null);
   const [created, setCreated] = useState<string | null>(null); // raw token, shown once
   const [copied, setCopied] = useState(false);
@@ -1067,9 +1070,10 @@ function KeysTab() {
                 <input placeholder="e.g. CLI, backup script" value={name} autoFocus onChange={e => setName(e.target.value)} />
               </label>
               <label className="settings__field">Can reach
-                <select value={scope} onChange={e => setScope(e.target.value === 'journal' ? 'journal' : 'notes')}>
+                <select value={scope} onChange={e => setScope(e.target.value === 'journal' ? 'journal' : e.target.value === 'capture' ? 'capture' : 'notes')}>
                   <option value="notes">Notes (not the journal)</option>
                   <option value="journal">The journal only</option>
+                  <option value="capture">{t('keys.scope.captureOption')}</option>
                 </select>
               </label>
               <CodeField

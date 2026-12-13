@@ -65,6 +65,11 @@ describe('coming back after signing in', () => {
     expect(pendingResume()).toBeNull();
   });
 
+  it('remembers something you shared while signed out', () => {
+    rememberForSignIn('/share', '?url=https%3A%2F%2Fa.example');
+    expect(pendingResume()).toBe('/share?url=https%3A%2F%2Fa.example');
+  });
+
   it('never resumes to somewhere else, whatever is stored', () => {
     sessionStorage.setItem('papyra.resume', 'https://evil.example/');
     expect(pendingResume()).toBeNull();

@@ -84,7 +84,7 @@ describe('Settings areas', () => {
   it('shows only your own pages while in Personal, under their new names', () => {
     open('/settings?tab=about');
     expect(railNames('Personal')).toEqual([
-      'Profile', 'Appearance', 'Journal', 'Notifications', 'Security', 'Your data', 'API Keys', 'Git backup', 'About',
+      'Profile', 'Appearance', 'Journal', 'Notifications', 'Security', 'Your data', 'API Keys', 'Web clipper', 'Git backup', 'About',
     ]);
   });
 

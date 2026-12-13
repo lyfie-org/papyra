@@ -118,6 +118,21 @@ public sealed class BasePathTests
     }
 
     [Fact]
+    public void TheShippedShareTarget_MovesUnderTheBase_AndItsFieldNamesStayPut()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Papyra.slnx"))) dir = dir.Parent;
+        var shipped = File.ReadAllText(Path.Combine(dir!.FullName, "papyra.web", "public", "site.webmanifest"));
+
+        var share = JsonDocument.Parse(AppShell.RewriteManifest(shipped, AppBase.From("/papyra"))).RootElement.GetProperty("share_target");
+
+        Assert.Equal("/papyra/share", share.GetProperty("action").GetString());
+        Assert.Equal("GET", share.GetProperty("method").GetString());
+        Assert.Equal("url", share.GetProperty("params").GetProperty("url").GetString());
+        Assert.Equal("/share", JsonDocument.Parse(shipped).RootElement.GetProperty("share_target").GetProperty("action").GetString());
+    }
+
+    [Fact]
     public void ManifestIsUntouchedAtTheRoot()
         => Assert.Equal(Manifest, AppShell.RewriteManifest(Manifest, AppBase.Root));
 

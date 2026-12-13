@@ -103,6 +103,15 @@ const FLOWS = [
     await page.goto(`${ORIGIN}/demo/todo`);
     await page.waitForLoadState('networkidle');
   } },
+  { name: 'save something shared', run: async (page) => {
+    await page.goto(`${ORIGIN}/demo/share?url=https%3A%2F%2Fexample.com%2Fstory&title=A%20story&text=%22Rain%20is%20likely.%22`);
+    await page.getByRole('button', { name: 'Save' }).waitFor();
+  } },
+  { name: 'settings / web clipper', run: async (page) => {
+    await page.goto(`${ORIGIN}/demo/settings?tab=clipper`);
+    await page.getByRole('button', { name: 'Save one' }).click();
+    await page.getByRole('status').getByRole('link', { name: 'Open it' }).waitFor();
+  } },
   { name: 'connect the web clipper', run: async (page) => {
     await page.goto(`${ORIGIN}/demo/connect-clipper?challenge=${'abc123'.padEnd(64, '0')}&name=Clipper`);
     await page.getByRole('button', { name: 'Allow' }).waitFor();

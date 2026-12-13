@@ -18,6 +18,7 @@ import SetUpAuthenticatorPage from './pages/SetUpAuthenticatorPage';
 import SharedNotePage from './pages/SharedNotePage';
 import LoginPage from './pages/LoginPage';
 import ConnectClipperPage from './pages/ConnectClipperPage';
+import SharePage from './pages/SharePage';
 import { pendingResume, rememberForSignIn } from './lib/resumeAfterSignIn';
 import SetupPage from './pages/SetupPage';
 import ThemeAccountSync from './components/ThemeAccountSync';
@@ -83,7 +84,7 @@ function RequireAuth() {
   // Every account has an authenticator; the server refuses the rest until there is one.
   if (user?.mustSetUpTotp) return <SetUpAuthenticatorPage username={user.username} />;
   const resume = pendingResume();
-  if (resume && at.pathname !== '/connect-clipper') return <Navigate to={resume} replace />;
+  if (resume && !resume.startsWith(`${at.pathname}?`)) return <Navigate to={resume} replace />;
   return (
     <FocusProvider>
       <ThemeAccountSync key={user?.id} />
@@ -132,6 +133,7 @@ export default function App() {
         <Route path="n/:owner/:noteId" element={<OpenNoteLinkPage />} />
         <Route path="vault" element={<VaultPage />} />
         <Route path="connect-clipper" element={<ConnectClipperPage />} />
+        <Route path="share" element={<SharePage />} />
         <Route path="archive" element={<ArchivePage />} />
         <Route path="trash" element={<TrashPage />} />
         <Route path="settings" element={<SettingsPage />} />

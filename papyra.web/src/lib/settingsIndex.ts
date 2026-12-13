@@ -97,6 +97,11 @@ export const SETTINGS_INDEX: SettingsSource[] = [
   { tab: 'keys', keywords: ['api'] },
   { tab: 'keys', section: 'access-tokens', sectionLabel: 'Personal access tokens', keywords: ['token', 'api key', 'integration', 'webhook'] },
 
+  { tab: 'clipper', keywords: ['clipper', 'extension', 'browser', 'save page', 'bookmark', 'share'] },
+  { tab: 'clipper', section: 'clipper-extension', sectionKey: 'clipper.settings.extension', keywords: ['chrome', 'firefox', 'edge', 'add-on', 'connect'] },
+  { tab: 'clipper', section: 'clipper-test', sectionKey: 'clipper.settings.try', keywords: ['test clip'] },
+  { tab: 'clipper', section: 'clipper-android', sectionKey: 'clipper.settings.android', keywords: ['android', 'share', 'phone', 'mobile'] },
+
   { tab: 'sync', keywords: ['backup', 'git', 'back up to github'] },
   { tab: 'sync', section: 'git-backup', sectionKey: 'settings.git.title', keywords: ['back up to github', 'git', 'repository', 'remote', 'github', 'set up backup', 'token', 'gitlab', 'back up now', 'sync now', 'push'] },
 
