@@ -8,7 +8,7 @@ export default defineConfig([
     files: ['**/*.{ts,mjs,js}'],
     extends: [js.configs.recommended, tseslint.configs.recommended],
     languageOptions: {
-      globals: { process: 'readonly', console: 'readonly', URL: 'readonly' },
+      globals: { process: 'readonly', console: 'readonly', URL: 'readonly', Buffer: 'readonly' },
     },
   },
 ])

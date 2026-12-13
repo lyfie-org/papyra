@@ -6,6 +6,16 @@ const here = import.meta.dirname
 const web = resolve(here, '../papyra.web')
 const version = (await readFile(resolve(here, '../VERSION'), 'utf8')).trim()
 
+const bundled = [
+  ['@mozilla/readability', 'LICENSE.md'],
+  ['turndown', 'LICENSE'],
+  ['turndown-plugin-gfm', 'LICENSE'],
+]
+const licences = [
+  'Fonts: Marcellus and Sora are under the SIL Open Font License 1.1; Roboto Mono is under the Apache License 2.0.',
+  ...(await Promise.all(bundled.map(async ([name, file]) => `${name}\n\n${await readFile(resolve(here, 'node_modules', name, file), 'utf8')}`))),
+].join('\n\n----------------------------------------\n\n')
+
 const base = {
   manifest_version: 3,
   name: 'Papyra Web Clipper',
@@ -55,5 +65,6 @@ for (const [target, manifest] of Object.entries(targets)) {
   await cp(resolve(web, 'public/fonts'), resolve(out, 'fonts'), { recursive: true })
   await cp(resolve(here, 'icons'), resolve(out, 'icons'), { recursive: true })
   await writeFile(resolve(out, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`)
+  await writeFile(resolve(out, 'licenses.txt'), licences)
 }
 console.log(`built clipper ${version}: dist/chrome, dist/firefox`)

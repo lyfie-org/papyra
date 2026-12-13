@@ -134,7 +134,7 @@ Open **http://localhost:8080** and create the first account.
   <br/><sub><b>A journal, too.</b> One page for each day, with moods, a calendar, voice notes and days you can lock. They are plain Markdown files as well, and export as files or a PDF book.</sub>
 </p>
 
-**And more:** notifications by email, ntfy, Discord or Telegram · pictures and PDFs inside notes · to-do lists · tags and smart collections · sharing with people or by link, with an expiry · passkeys, an authenticator app and single sign-on (OIDC) · import from Obsidian, Google Keep and Day One · export everything to a zip · encrypted backups of your notes and of the server · backup to a private GitHub repo · installs as an app on your phone.
+**And more:** a [web clipper](https://papyra.app/docs/clipper/) for your browser and Android's Share menu · due dates and reminders on to-dos · notifications by email, ntfy, Discord or Telegram · pictures and PDFs inside notes · to-do lists · tags and smart collections · sharing with people or by link, with an expiry · passkeys, an authenticator app and single sign-on (OIDC) · import from Obsidian, Google Keep and Day One · export everything to a zip · encrypted backups of your notes and of the server · backup to a private GitHub repo · installs as an app on your phone.
 
 <p align="center">
   <picture>

@@ -6,6 +6,7 @@
   "description": "Save pages to your own Papyra server (Chrome, Edge, Firefox).",
   "scripts": {
     "build": "node build.mjs",
+    "zip": "node build.mjs && node zip.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run"

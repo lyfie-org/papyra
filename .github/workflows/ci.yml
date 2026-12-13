@@ -258,8 +258,8 @@ jobs:
       - name: Test
         run: pnpm run test
 
-      - name: Build
-        run: pnpm run build
+      - name: Build and zip
+        run: pnpm run zip
 
   # The real thing: build the image, boot it, and have two editors collaborate
   # through the API's /collab proxy with the engine the API spawned — concurrent

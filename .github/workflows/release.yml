@@ -76,10 +76,16 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Setup pnpm workspace (collab e2e script)
+      - name: Setup pnpm workspace (collab e2e script, web clipper)
         uses: ./.github/actions/setup-pnpm
         with:
-          install-args: --filter papyra-collab...
+          install-args: --filter papyra-collab... --filter papyra-clipper...
+
+      - name: Web clipper builds and passes its tests
+        working-directory: papyra.clipper
+        run: |
+          pnpm run test
+          pnpm run zip
 
       - name: Smoke test
         run: |
@@ -233,6 +239,8 @@ jobs:
         run: |
           ASSETS="$RUNNER_TEMP/release-assets"
           mkdir -p "$ASSETS"
+          pnpm --filter papyra-clipper run zip
+          cp papyra.clipper/dist/zips/papyra-clipper-$TAG-*.zip "$ASSETS/"
           cp "$SCAN_DIR/report.txt" "$ASSETS/papyra-$TAG-trivy-report.txt"
           cp "$SCAN_DIR/report.json" "$ASSETS/papyra-$TAG-trivy-report.json"
           cp "$SCAN_DIR/sbom.cdx.json" "$ASSETS/papyra-$TAG-sbom.cdx.json"

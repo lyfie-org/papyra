@@ -1,0 +1,148 @@
+---
+title: Web clipper
+summary: Save a page, a selection or a bookmark from your browser or your phone into your own Papyra.
+group: In depth
+order: 7
+---
+
+The clipper saves what you are reading as an ordinary note: plain Markdown in your folder, like
+everything else. It is a small browser extension for Chrome, Edge, Brave and Firefox, and it talks
+only to your own server. On Android you don't need it at all: Papyra is in the
+[Share menu](#from-your-phone).
+
+## Install it
+
+Download the zip for your browser from the
+[latest release](https://github.com/lyfie-org/papyra/releases/latest):
+`papyra-clipper-…-chrome.zip` or `papyra-clipper-…-firefox.zip`.
+
+**Chrome, Edge and Brave**
+
+1. Unzip it into a folder you will keep.
+2. Open `chrome://extensions` (or `edge://extensions`, `brave://extensions`).
+3. Turn on **Developer mode**, choose **Load unpacked** and pick that folder.
+
+To update, replace the folder's contents with the new zip and press the reload arrow on the
+extension's card.
+
+**Firefox**
+
+Firefox only keeps add-ons that Mozilla has signed. Until the clipper is listed on
+addons.mozilla.org, you can load the zip for one session: open `about:debugging`, choose
+**This Firefox**, then **Load Temporary Add-on** and pick the zip. It is gone after Firefox restarts.
+
+## Connect it to your server
+
+1. In Papyra, open *Settings → Web clipper* and copy **Your server's address**.
+2. Click the clipper's icon in your browser and choose **Connect**.
+3. Paste the address and choose **Connect**. Your browser asks to let the clipper reach that
+   address; allow it. It asks for no other site.
+4. A Papyra tab opens. Check that it shows the same code as the clipper, enter the code from your
+   authenticator app, and choose **Allow**.
+
+That's it: nothing to copy or paste. The clipper now holds a key that can **only save new notes**.
+It cannot read, change or delete anything, and it cannot reach your journal.
+
+If your server is under a path (`https://example.com/papyra`), include the path. An `http://`
+address works, but then your key and everything you clip cross the network unencrypted, and the
+clipper warns you. See [HTTPS](/docs/https/).
+
+## Clip something
+
+Click the icon, or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>.
+
+| Choose | What is saved |
+| --- | --- |
+| **Article** | The page's main text as Markdown, without menus and adverts |
+| **Selection** | The part you highlighted, as a quote |
+| **Bookmark** | The link and your note |
+
+Add a title, a collection, tags or a note of your own, then choose **Clip**. **Save the pictures
+too** copies an article's images into your media folder instead of linking to them.
+
+You can also highlight text, right-click and choose **Clip selection to Papyra**. The icon shows a
+tick when it is saved.
+
+Because the clipper reads the page in your browser, it also works on pages behind a sign-in. A page
+that isn't shaped like an article, such as a list of headlines, starts on **Bookmark**.
+
+## Where clips go
+
+Each clip is a note of its own in the **Inbox** collection, or the one you chose. Its file says
+where it came from:
+
+```markdown
+---
+source: https://example.com/story
+clipped: 2027-05-14T09:30:00Z
+title: A story
+tags:
+- Inbox
+---
+Source: [example.com](https://example.com/story)
+```
+
+Saving the same page the same way again gives you the first note back rather than a second copy.
+Tracking parameters are removed from the address. Web content can't pull your own notes or files
+into a clip.
+
+## From your phone
+
+On Android, open your Papyra in Chrome, then choose **⋮ → Add to Home screen → Install**. This
+needs an [https](/docs/https/) address. Afterwards, **Share** from any app and choose Papyra:
+
+- A link is saved as a clip; your server reads the article's text unless you untick that.
+- Highlighted text with its link is saved as a quote.
+- Plain words become an ordinary note.
+
+Nothing is saved until you press **Save**, and what you share stays on the phone until then. Reading
+the page on the server gives plain text, so for a well-formatted article the browser extension does
+better.
+
+## Managing keys
+
+*Settings → Web clipper* names the clippers that are connected. To cut one off, revoke its key under
+*Settings → API Keys*; it is marked **Saves clips only**. In the clipper, **Disconnect** forgets the
+key on that computer.
+
+You can also make a key by hand (*API Keys → New key → Saving clips only*) and paste it into the
+clipper under **Paste a clipper key instead**, or use it from a script:
+
+```bash
+curl -X POST -H "X-API-Key: $TOKEN" -H "Content-Type: application/json" \
+  -d '{"url":"https://example.com/story","fetch":true}' \
+  https://papyra.example.com/api/clip
+```
+
+`selection` saves a quote, `markdown` saves text you extracted yourself, `fetch` asks your server to
+read the page, and none of them saves a bookmark. `title`, `note`, `tags`, `collection` and
+`saveImages` are optional.
+
+## Privacy
+
+This is the whole privacy statement for the Papyra Web Clipper.
+
+- **It talks to one place: the server address you enter.** It makes no request to the people who make
+  Papyra, to any analytics service or to any other third party. Its fonts and icons are inside it.
+- **It reads a page only when you ask it to,** by opening the clipper or using its right-click item
+  on that page. It does not watch your browsing.
+- **What it sends** when you clip: the page's address, title, and either its article text, your
+  selection or nothing more, plus the note, tags and collection you typed. It goes to your server and
+  becomes a note in your own account.
+- **What it keeps in your browser:** your server's address, its save-only key, and your last choice
+  of collection and of saving pictures. Disconnecting removes the key; uninstalling removes it all.
+- **What it asks permission for:** the page you are on when you use it (`activeTab`, `scripting`), its
+  own settings (`storage`), the right-click item (`contextMenus`), and access to your server's
+  address only.
+
+When a clip asks your server to read a page or save its pictures, your server requests those from
+the sites they are on, like any visitor, and only at public addresses.
+
+## If something goes wrong
+
+| The clipper says | Try |
+| --- | --- |
+| *Couldn't reach your server* | Open the address in a browser tab. Include the path if Papyra is under one. A self-signed certificate your browser doesn't trust won't work. |
+| *Your server doesn't accept this key any more* | The key was revoked. Disconnect and connect again. |
+| *This page can't be clipped* | Browser settings pages, the extension store and other extensions are closed to all extensions. |
+| *This page is too large to save* | Use **Selection** or **Bookmark**. |
