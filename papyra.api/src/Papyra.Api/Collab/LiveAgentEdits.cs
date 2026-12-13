@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using Papyra.Api.Data;
+using Papyra.Api.Storage.Capture;
 
 namespace Papyra.Api.Collab;
 
@@ -73,6 +74,8 @@ public static class LiveAgentEdits
             .Select(u => new { u.Id, u.Name, u.Username })
             .ToDictionaryAsync(u => u.Id, u => string.IsNullOrWhiteSpace(u.Name) ? u.Username : u.Name, ct);
         foreach (var (id, name) in people) names[id] = name;
+        foreach (var contributor in contributors)
+            if (CaptureSources.ContributorName(contributor) is { } source) names[contributor] = source;
         foreach (var key in keys)
             if (people.TryGetValue(key.UserId, out var person)) names[-key.Id] = $"{person} via {key.Name}";
         return names;

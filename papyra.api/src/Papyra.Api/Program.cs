@@ -23,6 +23,7 @@ using Papyra.Api.Hubs;
 using Papyra.Api.Models;
 using Papyra.Api.Security;
 using Papyra.Api.Storage;
+using Papyra.Api.Storage.Capture;
 using Papyra.Api.Storage.Channels;
 using Scalar.AspNetCore;
 
@@ -235,6 +236,9 @@ builder.Services.AddSingleton<ClipLedger>();
 builder.Services.AddSingleton<ClipPairingStore>();
 builder.Services.AddSingleton<IClipFetcher, PublicClipFetcher>();
 builder.Services.AddSingleton<CaptureSink>();
+builder.Services.AddSingleton<CaptureSettingsStore>();
+builder.Services.AddSingleton<CaptureHistory>();
+builder.Services.AddSingleton<CaptureRouter>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<WebArchiverService>());
 
 // Event-driven outbound webhooks (HMAC-signed). Singleton so the note-write endpoint

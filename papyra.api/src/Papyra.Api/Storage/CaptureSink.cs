@@ -120,13 +120,13 @@ public sealed class CaptureSink(
 
     public async Task<Note> CreateNoteAsync(
         string uid, string title, string body, List<string> tags, Dictionary<string, object?>? extra, CaptureActor actor,
-        Action<string>? beforeWrite, CancellationToken ct)
+        Action<string>? beforeWrite, CancellationToken ct, string kind = "note")
     {
         var id = Guid.NewGuid().ToString();
         var note = new Note
         {
             Id = id, Title = title, Body = body, Tags = tags, Updated = DateTime.UtcNow,
-            ExtraFrontmatter = extra ?? [],
+            ExtraFrontmatter = extra ?? [], Kind = kind,
         };
 
         var notesDir = vault.UserNotesDir(uid);
@@ -239,31 +239,37 @@ public sealed class CaptureSink(
     private async Task<Dictionary<string, string>> SaveImagesAsync(string uid, IReadOnlyList<string> urls, CancellationToken ct)
     {
         var saved = new Dictionary<string, string>(StringComparer.Ordinal);
-        var mediaDir = PapyraPaths.UserMediaDir(config, env.ContentRootPath, uid);
         long total = 0;
         foreach (var url in urls.Take(MaxImages))
         {
             var bytes = await fetcher.FileAsync(url, MaxImageBytes, ct);
-            if (bytes is null || bytes.Length == 0 || bytes.Length > MaxImageBytes) continue;
-            var sniffed = MediaSniffer.Sniff(bytes.AsSpan(0, Math.Min(bytes.Length, MediaSniffer.HeaderBytes)), "clip");
-            if (sniffed.Kind is not ("image" or "gif") || sniffed.Extension == ".svg") continue;
+            if (bytes is null) continue;
             total += bytes.Length;
             if (total > MaxImagesTotal) break;
-
             var stem = Uri.TryCreate(url, UriKind.Absolute, out var uri) ? Path.GetFileNameWithoutExtension(uri.AbsolutePath) : null;
-            var slug = NoteFileNamer.Slug(stem);
-            if (slug.Length == 0) slug = "clip";
-            if (slug.Length > 48) slug = slug[..48].TrimEnd('-');
-            var name = $"{slug}-{Guid.NewGuid().ToString("N")[..6]}{sniffed.Extension}";
-
-            Directory.CreateDirectory(mediaDir);
-            var dest = PathGuard.ResolveAndVerify(mediaDir, name, loggers.CreateLogger("PathGuard"));
-            var tmp = Path.Combine(mediaDir, $"{Guid.NewGuid():N}.tmp");
-            await File.WriteAllBytesAsync(tmp, bytes, ct);
-            File.Move(tmp, dest);
-            mediaMeta.Record(uid, dest, Convert.ToHexStringLower(SHA256.HashData(bytes)), null, hasPoster: false);
-            saved[url] = name;
+            if (await SaveImageAsync(uid, bytes, stem, ct) is { } name) saved[url] = name;
         }
         return saved;
+    }
+
+    public async Task<string?> SaveImageAsync(string uid, byte[] bytes, string? stem, CancellationToken ct)
+    {
+        if (bytes.Length == 0 || bytes.Length > MaxImageBytes) return null;
+        var sniffed = MediaSniffer.Sniff(bytes.AsSpan(0, Math.Min(bytes.Length, MediaSniffer.HeaderBytes)), "clip");
+        if (sniffed.Kind is not ("image" or "gif") || sniffed.Extension == ".svg") return null;
+
+        var slug = NoteFileNamer.Slug(stem);
+        if (slug.Length == 0) slug = "clip";
+        if (slug.Length > 48) slug = slug[..48].TrimEnd('-');
+        var name = $"{slug}-{Guid.NewGuid().ToString("N")[..6]}{sniffed.Extension}";
+
+        var mediaDir = PapyraPaths.UserMediaDir(config, env.ContentRootPath, uid);
+        Directory.CreateDirectory(mediaDir);
+        var dest = PathGuard.ResolveAndVerify(mediaDir, name, loggers.CreateLogger("PathGuard"));
+        var tmp = Path.Combine(mediaDir, $"{Guid.NewGuid():N}.tmp");
+        await File.WriteAllBytesAsync(tmp, bytes, ct);
+        File.Move(tmp, dest);
+        mediaMeta.Record(uid, dest, Convert.ToHexStringLower(SHA256.HashData(bytes)), null, hasPoster: false);
+        return name;
     }
 }
