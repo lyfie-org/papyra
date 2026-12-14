@@ -395,7 +395,9 @@ public sealed class CaptureTransportTests : IAsyncLifetime
         Assert.Equal("journal", telegram.GetProperty("target").GetString());
         var ntfy = view.GetProperty("channels").EnumerateArray().Single(c => c.GetProperty("channel").GetString() == "ntfy");
         Assert.Equal("topic_unsuitable", ntfy.GetProperty("problem").GetString());
-        var recent = Assert.Single(view.GetProperty("recent").EnumerateArray());
+        var recent = Assert.Single(telegram.GetProperty("recent").EnumerateArray());
+        Assert.Empty(ntfy.GetProperty("recent").EnumerateArray());
+        Assert.Equal("journal", recent.GetProperty("where").GetString());
         Assert.True(recent.GetProperty("canUndo").GetBoolean());
         Assert.False(recent.TryGetProperty("added", out _));
 

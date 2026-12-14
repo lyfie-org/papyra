@@ -209,7 +209,7 @@ public sealed class CaptureRouter(
             : ", due " + DateOnly.ParseExact(command.Due, "yyyy-MM-dd", CultureInfo.InvariantCulture).ToString("ddd d MMM", CultureInfo.InvariantCulture)
               + (command.Time is null ? string.Empty : $" {command.Time}");
         var added = "- [ ] " + string.Join(' ', line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-        return Remember(sender, CaptureKinds.Append, listId, null, added, "To-do list", $"Added to {list}{when}.");
+        return Remember(sender, CaptureKinds.Append, listId, null, added, CapturePlaces.Todo, $"Added to {list}{when}.");
     }
 
     private async Task<CaptureReply> InboxAsync(Sender sender, string text, string said, CancellationToken ct)
@@ -218,7 +218,7 @@ public sealed class CaptureRouter(
         var status = await sink.AppendAsync(sender.Uid, inboxId, text, sender.Actor, ct);
         return status switch
         {
-            AppendStatus.Ok => Remember(sender, CaptureKinds.Append, inboxId, null, text.Trim(), InboxTitle, said),
+            AppendStatus.Ok => Remember(sender, CaptureKinds.Append, inboxId, null, text.Trim(), CapturePlaces.Inbox, said),
             AppendStatus.Locked => new CaptureReply(CaptureCopy.InboxLocked),
             _ => new CaptureReply(CaptureCopy.Failed),
         };
@@ -229,7 +229,7 @@ public sealed class CaptureRouter(
         var status = await sink.AppendToJournalAsync(sender.Uid, text, sender.Actor, sender.TimeZone, sender.PinSet, ct);
         return status switch
         {
-            AppendStatus.Ok => Remember(sender, CaptureKinds.Journal, null, JournalClock.Format(sender.Today), text.Trim(), "Journal", CaptureCopy.JournalAdded),
+            AppendStatus.Ok => Remember(sender, CaptureKinds.Journal, null, JournalClock.Format(sender.Today), text.Trim(), CapturePlaces.Journal, CaptureCopy.JournalAdded),
             AppendStatus.Locked => new CaptureReply(CaptureCopy.JournalLocked),
             _ => new CaptureReply(journalSettings.IsEnabled(sender.Uid) ? CaptureCopy.Failed : CaptureCopy.JournalOff),
         };
@@ -241,7 +241,7 @@ public sealed class CaptureRouter(
         var title = first.Length > 80 ? first[..79].TrimEnd() + "…" : first;
         var body = title == text.Trim() ? string.Empty : text.Trim() + "\n";
         var note = await sink.CreateNoteAsync(sender.Uid, title, body, [CaptureSink.DefaultCollection], null, sender.Actor, null, ct);
-        return Remember(sender, CaptureKinds.Note, note.Id, null, body, "New note", CaptureCopy.NoteSaved);
+        return Remember(sender, CaptureKinds.Note, note.Id, null, body, CapturePlaces.Note, CaptureCopy.NoteSaved);
     }
 
     private async Task<CaptureReply> LinkAsync(Sender sender, CaptureCommand command, CancellationToken ct)
@@ -250,7 +250,7 @@ public sealed class CaptureRouter(
             new ClipRequest(command.Url, null, null, null, null, null, command.Text, false, true), sender.Actor, ct);
         if (result.Status == ClipStatus.Existing) return new CaptureReply(CaptureCopy.AlreadyClipped);
         if (result.Status != ClipStatus.Saved || result.Id is null) return new CaptureReply(CaptureCopy.LinkFailed);
-        return Remember(sender, CaptureKinds.Note, result.Id, null, NoteOf(sender.Uid, result.Id)?.Body ?? string.Empty, "Clip", CaptureCopy.Clipped);
+        return Remember(sender, CaptureKinds.Note, result.Id, null, NoteOf(sender.Uid, result.Id)?.Body ?? string.Empty, CapturePlaces.Clip, CaptureCopy.Clipped);
     }
 
     private async Task<CaptureReply> PhotoAsync(
@@ -326,7 +326,7 @@ public sealed class CaptureRouter(
             return NoteEdit.Keep;
         }, LiveRoomPolicy.Merge, ct);
         if (refusal is not null) return new CaptureReply(CaptureCopy.Changed);
-        return new CaptureReply(outcome == CaptureCopy.TodoLocked && entry.Where == InboxTitle ? CaptureCopy.InboxLocked : outcome);
+        return new CaptureReply(outcome == CaptureCopy.TodoLocked && entry.Where == CapturePlaces.Inbox ? CaptureCopy.InboxLocked : outcome);
     }
 
     private async Task<CaptureReply> UndoJournalAsync(Sender sender, CaptureEntry entry, CancellationToken ct)

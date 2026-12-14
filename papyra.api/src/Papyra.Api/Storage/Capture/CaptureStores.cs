@@ -29,6 +29,15 @@ public sealed record CaptureConfig
     public ChannelCapture For(string channel) => Channels.TryGetValue(channel, out var c) ? c : new ChannelCapture();
 }
 
+public static class CapturePlaces
+{
+    public const string Inbox = "inbox";
+    public const string Todo = "todo";
+    public const string Journal = "journal";
+    public const string Note = "note";
+    public const string Clip = "clip";
+}
+
 public sealed record CaptureEntry(
     string Id, string Channel, DateTime At, string Kind, string? NoteId, string? Day, string Added, string Where, bool Undone = false);
 

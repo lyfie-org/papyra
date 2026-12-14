@@ -72,6 +72,20 @@ describe('demo notification services', () => {
     expect((await call('DELETE', `/api/notifications/destinations/${made.id}`)).status).toBe(204);
   });
 
+  it('lets capture be switched on for a connected service', async () => {
+    type Seen = { channels: { channel: string; linked: boolean; accept: boolean; target: string; sendTo: string | null }[] };
+    const ntfy = async () => (await call<Seen>('GET', '/api/capture')).data.channels.find((c) => c.channel === 'ntfy')!;
+    const made = (await call<Made>('POST', '/api/notifications/destinations/ntfy', { topic: 'a-long-enough-topic' })).data;
+    expect((await ntfy()).linked).toBe(false);
+    await call('POST', `/api/notifications/destinations/${made.id}/test`);
+    await call('POST', `/api/notifications/destinations/${made.id}/confirm`);
+    expect((await call('PUT', '/api/capture/ntfy', { accept: true })).status).toBe(204);
+    await call('PUT', '/api/capture/ntfy', { target: 'journal' });
+    expect(await ntfy()).toMatchObject({ linked: true, accept: true, target: 'journal' });
+    expect((await ntfy()).sendTo).toMatch(/-in$/);
+    await call('DELETE', `/api/notifications/destinations/${made.id}`);
+  });
+
   it('keeps always-on notices email only, and remembers a chat switch', () => {
     expect(demoChatFor('security.new_sign_in', true)).toEqual({});
     setDemoChatSwitch('ntfy', 'collab.mention', false);

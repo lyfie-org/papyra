@@ -77,7 +77,7 @@ export const SETTINGS_INDEX: SettingsSource[] = [
   { tab: 'journal', section: 'journal-locking', journalOnly: true, sectionLabel: 'Locking', keywords: ['lock', 'private', 'pin', 'seal', 'encrypt', 'lock all', 'lock new'] },
 
   { tab: 'notifications', keywords: ['alerts'] },
-  { tab: 'notifications', section: 'where-to-send', sectionLabel: 'Where to send', keywords: ['discord', 'telegram', 'ntfy', 'chat', 'phone', 'push', 'webhook', 'connect', 'channel'] },
+  { tab: 'notifications', section: 'where-to-send', sectionLabel: 'Where to send', keywords: ['discord', 'telegram', 'ntfy', 'chat', 'phone', 'push', 'webhook', 'connect', 'channel', 'capture', 'add from chat', 'bot'] },
   { tab: 'notifications', section: 'email-notifications', sectionLabel: 'What Papyra tells you about', keywords: ['email', 'mentions', 'shares', 'backup', 'new sign-in', 'login alert', 'security email', 'push'] },
 
   { tab: 'security', keywords: ['privacy', 'lock'] },

@@ -3,7 +3,7 @@ import { useT, type MessageKey } from '../i18n/store';
 import { useServiceParam } from '../hooks/useServiceParam';
 import ServiceMark from './ServiceMark';
 import ServiceTabs, { type ServiceTabItem, type ServiceTone } from './ServiceTabs';
-import { CheckCircle2, Copy, ExternalLink, Send, Trash2 } from 'lucide-react';
+import { CheckCircle2, ExternalLink, Send, Trash2 } from 'lucide-react';
 import { useConfirm } from '../lib/confirmContext';
 import { useNotificationPrefs } from '../hooks/useInstanceConfig';
 import { MASKED_SECRET } from '../lib/autofill';
@@ -13,6 +13,8 @@ import {
   type ChatChannel, type Destination, type NtfySetup,
 } from '../hooks/useChannels';
 import BusyButton from './BusyButton';
+import CaptureSection from './CaptureSection';
+import CopyButton from './CopyButton';
 import './ChannelCards.css';
 
 /** The order the tiles are shown in. Email is yours already; the notification services follow. */
@@ -105,6 +107,7 @@ function ChannelPanel({ channel, destination, available }: { channel: ChatChanne
           </p>
         )}
         <Manage destination={destination} close={stop} />
+        {available && <CaptureSection channel={channel} />}
       </div>
     );
   }
@@ -128,21 +131,6 @@ function ChannelPanel({ channel, destination, available }: { channel: ChatChanne
 }
 
 // ── Small pieces ────────────────────────────────────────────────────────────────
-
-function CopyButton({ text, label }: { text: string; label: string }) {
-  const [done, setDone] = useState(false);
-  return (
-    <button
-      type="button"
-      className="settings__btn settings__btn--quiet"
-      onClick={() => {
-        void navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); });
-      }}
-    >
-      {done ? <CheckCircle2 size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />} {done ? 'Copied' : label}
-    </button>
-  );
-}
 
 /** Send a test, then let the person say it arrived — the last step of any "give us an address" set-up. */
 function TestAndConfirm({ id, name, alreadyTested, close }: { id: number; name: string; alreadyTested: boolean; close: () => void }) {

@@ -30,6 +30,7 @@ public static class CaptureEndpoints
         var me = Me(user);
         var uid = me.ToString();
         var saved = settings.Read(uid);
+        var now = clock.GetUtcNow().UtcDateTime;
         var channels = new List<object>();
         foreach (var channel in CaptureLinks.Receiving)
         {
@@ -64,16 +65,14 @@ public static class CaptureEndpoints
             {
                 channel, serverOn, linked, accept = choice.Accept, target = choice.Target,
                 todoNoteId = choice.TodoNoteId, sendTo, problem,
+                recent = history.Recent(uid, channel).Select(e => new
+                {
+                    e.Id, e.At, e.Where, e.NoteId, e.Day, e.Undone,
+                    canUndo = !e.Undone && now - e.At <= CaptureRouter.UndoWindow,
+                }),
             });
         }
-
-        var now = clock.GetUtcNow().UtcDateTime;
-        var recent = history.Recent(uid).Select(e => new
-        {
-            e.Id, e.Channel, e.At, e.Where, e.NoteId, e.Day, e.Undone,
-            canUndo = !e.Undone && now - e.At <= CaptureRouter.UndoWindow,
-        });
-        return Results.Ok(new { channels, recent });
+        return Results.Ok(new { channels });
     }
 
     private static async Task<IResult> Put(

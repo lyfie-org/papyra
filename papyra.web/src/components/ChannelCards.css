@@ -2,6 +2,7 @@
    panel under it, in the same card the settings rows use. */
 .service-panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
   padding: var(--space-4);
   border: 1px solid var(--border);
@@ -44,6 +45,13 @@
   user-select: all;
 }
 
+.service-panel .settings__form,
+.service-panel .channel-step,
+.channel-tier { min-width: 0; }
+.service-panel .settings__form-actions { flex-wrap: wrap; }
+.capture .settings__field,
+.capture .settings__select { max-width: 100%; min-width: 0; }
+
 .channel-tier {
   display: grid;
   gap: var(--space-2);
@@ -65,3 +73,57 @@
   gap: var(--space-2);
   cursor: pointer;
 }
+
+.capture {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border);
+}
+.capture__title,
+.capture__subtitle {
+  margin: 0;
+  font: 500 var(--fs-sm) / 1.3 var(--sans);
+  color: var(--text-h);
+}
+.capture__subtitle { font-size: var(--fs-xs); color: var(--text); }
+.capture__warn {
+  margin: 0;
+  font: 400 var(--fs-xs) / 1.5 var(--sans);
+  color: var(--warn);
+}
+.capture__help {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  font: 400 var(--fs-xs) / 1.5 var(--sans);
+  color: var(--text);
+}
+.capture__help dt { color: var(--text-h); font-family: var(--mono); overflow-wrap: anywhere; }
+.capture__help dd { margin: 0; }
+@media (max-width: 30rem) {
+  .capture__help { grid-template-columns: 1fr; }
+  .capture__help dd { margin-bottom: var(--space-2); }
+}
+.capture__recent {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.capture__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font: 400 var(--fs-xs) / 1.4 var(--sans);
+  color: var(--text);
+}
+.capture__item a { color: var(--accent-text); text-decoration: none; }
+.capture__item a:hover { background: color-mix(in srgb, var(--accent-text) 14%, transparent); }
+.capture__item .settings__btn { margin-left: auto; }
+.capture__done { margin-left: auto; }
+
