@@ -293,7 +293,7 @@ public sealed class CaptureRouter(
         {
             var config = settings.Read(sender.Uid);
             foreach (var id in new[] { config.For(sender.Channel).TodoNoteId, config.ChatListNoteId })
-                if (id is not null && NoteOf(sender.Uid, id) is { Trashed: false, Kind: "todo" }) return id;
+                if (id is not null && NoteOf(sender.Uid, id) is { Trashed: false, Archived: false, Kind: "todo" }) return id;
 
             var note = await sink.CreateNoteAsync(sender.Uid, TodoTitle, string.Empty, [CaptureSink.DefaultCollection], null, sender.Actor, null, ct, kind: "todo");
             settings.SetChatList(sender.Uid, note.Id);

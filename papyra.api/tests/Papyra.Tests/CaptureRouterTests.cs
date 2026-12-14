@@ -233,6 +233,12 @@ public sealed class CaptureRouterTests
 
         await app.Client.PutAsJsonAsync("/api/notes/chores", new NoteWrite("Chores", null, null, false, false, "- [ ] bins", Kind: "todo", Secure: true));
         Assert.Equal(CaptureCopy.TodoLocked, (await bot.Say("/todo secret errand"))!.Text);
+
+        await app.Client.PutAsJsonAsync("/api/notes/old", new NoteWrite("Old", null, null, false, true, "- [ ] done with", Kind: "todo"));
+        bot.Accept(CaptureTargets.Todo, "old");
+        await bot.Say("not on the archived one");
+        Assert.Contains("not on the archived one", (await bot.Titled(CaptureRouter.TodoTitle)).Body);
+        Assert.DoesNotContain("not on the archived one", (await bot.Titled("Old")).Body);
     });
 
     [Fact]

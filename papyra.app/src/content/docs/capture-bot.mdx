@@ -1,0 +1,133 @@
+---
+title: Capture by message
+summary: Message your own Telegram, Discord or ntfy bot to add a note, a to-do, a link or a picture.
+group: In depth
+order: 8
+---
+
+Send a message and it lands in Papyra: a line in a note, a to-do with its date, a page in your journal.
+It uses the chat app already on your phone, so there is nothing new to install, and your server needs
+**no public address**. Everything it saves is ordinary Markdown in your folder.
+
+Capture is **off until you switch it on**, separately for each service.
+
+## Before you start
+
+1. An administrator switches the service on in *Administration → Notifications*
+   ([how](/docs/notifications/#for-administrators)).
+2. You [connect it](/docs/notifications/#connecting-a-place-to-send-to) to your own account.
+   For Discord, connect **Direct message**: a channel webhook can only send.
+
+## Switch it on
+
+Open *Settings → Notifications*, choose the service's tile, and under **Add to Papyra from …** turn on
+**Accept messages**. Then choose where an ordinary message goes:
+
+| Plain messages go to | What happens |
+| --- | --- |
+| **The Chat inbox note** | Added to the end of a note called *Chat inbox*, made the first time |
+| **Today's journal** | Added to today's page |
+| **A to-do list** | Added as a new item |
+
+**To-do list** picks the list for to-dos. Left alone, Papyra makes one called *Chat to-dos*. Locked,
+archived and trashed lists are not offered. If the list you chose is later archived or trashed, to-dos go
+to *Chat to-dos* instead; if you lock it, the bot says so and saves nothing.
+
+## Send something
+
+| You send | Papyra does |
+| --- | --- |
+| Any text | Adds it where you chose |
+| `/todo call the bank friday 9am` | Adds a to-do due Friday at 09:00 |
+| `/journal a good walk` | Adds to today's journal |
+| `/note an idea` | Makes a new note; the first line is its title |
+| A link on its own line | [Clips](/docs/clipper/) the page; the rest of the message becomes your note on it |
+| A picture | Saves it, with your caption (up to 10 MB) |
+| `/today` | Says how many to-dos are due and overdue, and whether you have written today |
+| `/help` | Lists the commands |
+
+A picture goes to your journal if plain messages go there, and to *Chat inbox* otherwise. Voice messages
+and other files are not saved yet, and the bot says so.
+
+### Dates in a to-do
+
+Put the date **at the end** of the line:
+
+- `today`, `tonight`, `tomorrow`, a weekday such as `friday` or `fri`, `next week`
+- `in 3 days`, `3d`, `2w`
+- `dec 24`, `24 dec`, `2027-05-14`
+- with a time if you like: `9am`, `5:30pm`, `14:30`. A time on its own means today.
+
+*Sat*, *sun* and *wed* are ordinary words too, so write `on sun` or `next wed`. The date is saved on the
+item the same way as one you [type in Papyra](/docs/todo/), so it shows in **Due** and reminds you.
+
+## Taking it back
+
+The reply to anything saved has an **Undo** button, good for **10 minutes**. The last 10 captures are also listed under the
+service in *Settings → Notifications*, with a link to each and the same Undo.
+
+Undo removes exactly what the message added. If you have changed it since, say by ticking the to-do, it is
+left alone. A note or clip the bot made goes to the Trash, unless you have edited it.
+
+**History** in a note's toolbar shows what arrived by message as **via Telegram**, **via Discord** or
+**via ntfy**.
+
+## What stays private
+
+- **Only your connected account can add anything.** Messages from anyone else, and from group chats, are
+  ignored.
+- **The bot never sends your writing back.** Replies are short, such as *Added to your Chat inbox*.
+  `/today` gives counts, plus list names if the service is set to show
+  [names and note titles](/docs/notifications/#what-gets-sent). It never gives the words of a to-do.
+- **Locked means locked.** A locked journal day, note or list is refused.
+- The bot can add. It cannot read, edit or delete what is already there.
+
+What you send passes through Telegram, Discord or your ntfy server, which can see it, the same as any
+message there. [What leaves your server](/docs/notifications/#what-leaves-your-server) lists every
+connection.
+
+## Each service
+
+### Telegram
+
+Message your Papyra bot. A photo sent the usual way is shrunk by Telegram; send it **as a file** to keep
+the original. Telegram holds messages for about a day, so what you send while your server is off arrives
+when it is back, filed under the day it arrives. `/stop` disconnects the chat.
+
+### Discord
+
+Send the bot a **direct message**. Messages in server channels are ignored.
+
+**What you send while your server is off is not picked up.** If no reply comes, send it again.
+
+### ntfy
+
+You send to a second topic: your own topic with `-in` on the end. Settings shows it with a **Copy topic**
+button. Replies arrive on your usual topic.
+
+- **Android:** add the inbox topic in the ntfy app and type in the message bar, or use **Share** from
+  another app and choose that topic. You may want to mute it, so your own messages don't notify you.
+- **Anywhere else:** ntfy's web app can send to it, and so can one line in a script:
+
+```bash
+curl -d "/todo water the plants tomorrow" https://ntfy.sh/your-topic-in
+```
+
+**Anyone who knows the topic can add to your notes**, so capture needs a topic of 12 to 61 characters.
+Use the long random one Papyra offers. Messages wait on the ntfy server while yours is off, for as long
+as that server keeps them (12 hours unless changed).
+
+On a ntfy server with protected topics, the **Undo** button in the reply is refused; undo from Settings.
+
+## Switching it off
+
+Turn off **Accept messages**. Nothing sent while it is off is picked up later. Turning off **Send
+notifications here**, or disconnecting the service, stops capture too.
+
+## If nothing happens
+
+- The switch is on, and the service's tile says *Connected*.
+- The bot replies *Capture is off*: turn on **Accept messages** for that service.
+- More than 20 messages in a minute are turned away; wait a moment.
+- Telegram allows one reader per bot, so a second program using the same bot will take its messages.
+- Discord: the bot and you share a server, and your privacy settings allow its direct messages.

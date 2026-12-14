@@ -59,7 +59,8 @@ function Choices({ entry }: { entry: CaptureChannel }) {
   const t = useT();
   const save = useSaveCapture(entry.channel);
   const journal = useJournalEnabled();
-  const lists = (useNotes().data ?? []).filter(n => n.kind === 'todo' && !n.trashed && !n.secure && !n.archived);
+  const lists = (useNotes().data ?? []).filter(
+    n => n.kind === 'todo' && !n.trashed && !n.archived && (!n.secure || n.id === entry.todoNoteId));
   const name = CHANNEL_NAMES[entry.channel];
   const target = save.isPending && save.variables?.target ? save.variables.target : entry.target;
   const list = save.isPending && save.variables?.todoNoteId !== undefined ? save.variables.todoNoteId : entry.todoNoteId;

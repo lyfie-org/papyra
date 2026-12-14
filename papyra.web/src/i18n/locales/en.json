@@ -116,7 +116,7 @@
   "capture.send.telegram": "Send a message to your Papyra bot in Telegram.",
   "capture.send.discord": "Send a direct message to {bot} in Discord.",
   "capture.send.discordOffline": "Messages sent while your server is off are not picked up.",
-  "capture.send.ntfy": "Publish to this topic from the ntfy app.",
+  "capture.send.ntfy": "Send messages to this topic.",
   "capture.send.copyTopic": "Copy topic",
   "capture.target.label": "Plain messages go to",
   "capture.target.inbox": "The Chat inbox note",

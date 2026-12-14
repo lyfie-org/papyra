@@ -88,6 +88,13 @@ describe('CaptureSection', () => {
     await waitFor(() => expect(calls.some(c => c.method === 'PUT' && JSON.stringify(c.body) === '{"todoNoteId":"chores"}')).toBe(true));
   });
 
+  it('still shows a chosen list that has since been locked', async () => {
+    current = entry({ accept: true, todoNoteId: 'secret' });
+    mount();
+    const select = await screen.findByLabelText('To-do list') as HTMLSelectElement;
+    expect(select.value).toBe('secret');
+  });
+
   it('leaves the journal out when it is switched off', async () => {
     journalOn = false;
     current = entry({ accept: true });
