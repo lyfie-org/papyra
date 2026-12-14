@@ -1,11 +1,18 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Papyra.Api.Storage.Capture;
 
 namespace Papyra.Api.Storage.Channels;
 
-/// <summary>A message the bot received (only private chats and plain text matter to Papyra).</summary>
-public sealed record TelegramUpdate(long UpdateId, long? ChatId, string? ChatType, string? Text, string? Username, string? FirstName);
+/// <summary>A message the bot received (only private chats matter to Papyra).</summary>
+public sealed record TelegramUpdate(
+    long UpdateId, long? ChatId, string? ChatType, string? Text, string? Username, string? FirstName,
+    TelegramImage? Image = null, string? Caption = null, bool Other = false, TelegramCallback? Callback = null);
+
+public sealed record TelegramImage(string FileId, string? Name);
+
+public sealed record TelegramCallback(string Id, string Data, long MessageId);
 
 public sealed record TelegramBot(string Username, string Name);
 
@@ -86,11 +93,14 @@ public sealed class TelegramApi(OutboundPolicy outbound)
         return (new TelegramBot(name, first ?? name), null);
     }
 
-    public async Task<ChannelSendResult> SendMessageAsync(string token, string chatId, string text, CancellationToken ct)
+    public async Task<ChannelSendResult> SendMessageAsync(
+        string token, string chatId, string text, CancellationToken ct, string? undoData = null)
     {
         object chat = long.TryParse(chatId, out var numeric) ? numeric : chatId;
-        var reply = await PostAsync(outbound.Client, token, "sendMessage",
-            new { chat_id = chat, text, disable_web_page_preview = true }, ct);
+        var payload = new Dictionary<string, object> { ["chat_id"] = chat, ["text"] = text, ["disable_web_page_preview"] = true };
+        if (undoData is not null)
+            payload["reply_markup"] = new { inline_keyboard = new[] { new[] { new { text = "Undo", callback_data = undoData } } } };
+        var reply = await PostAsync(outbound.Client, token, "sendMessage", payload, ct);
 
         if (reply.Failure is not null) return ChannelSendResult.Retry(reply.Failure);
         if (reply.Ok) return ChannelSendResult.Ok;
@@ -113,6 +123,21 @@ public sealed class TelegramApi(OutboundPolicy outbound)
         };
     }
 
+    public Task AnswerCallbackAsync(string token, string callbackId, string? text, CancellationToken ct) =>
+        PostAsync(outbound.Client, token, "answerCallbackQuery", new { callback_query_id = callbackId, text = text ?? string.Empty }, ct);
+
+    public Task EditMessageTextAsync(string token, long chatId, long messageId, string text, CancellationToken ct) =>
+        PostAsync(outbound.Client, token, "editMessageText", new { chat_id = chatId, message_id = messageId, text }, ct);
+
+    public async Task<byte[]?> DownloadFileAsync(string token, string fileId, int maxBytes, CancellationToken ct)
+    {
+        var reply = await PostAsync(outbound.Client, token, "getFile", new { file_id = fileId }, ct);
+        if (!reply.Ok || reply.Result is not { } file || !file.TryGetProperty("file_path", out var p)) return null;
+        var path = p.GetString();
+        if (string.IsNullOrEmpty(path) || path.Contains("..", StringComparison.Ordinal) || path.Contains(':')) return null;
+        return await CappedDownload.GetAsync(outbound.Client, $"{BaseUrl}/file/bot{token}/{path}", maxBytes, null, ct);
+    }
+
     /// <summary>
     /// Waits up to <paramref name="holdSeconds"/> for messages sent to the bot, starting at <paramref name="offset"/>
     /// (everything before it is acknowledged and forgotten by Telegram).
@@ -126,7 +151,7 @@ public sealed class TelegramApi(OutboundPolicy outbound)
         try
         {
             reply = await PostAsync(_longPoll.Value, token, "getUpdates",
-                new { offset, timeout = holdSeconds, allowed_updates = new[] { "message" } }, limit.Token);
+                new { offset, timeout = holdSeconds, allowed_updates = new[] { "message", "callback_query" } }, limit.Token);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -151,22 +176,64 @@ public sealed class TelegramApi(OutboundPolicy outbound)
             foreach (var item in items.EnumerateArray())
             {
                 if (!item.TryGetProperty("update_id", out var idProp) || !idProp.TryGetInt64(out var updateId)) continue;
-                long? chatId = null;
-                string? chatType = null, text = null, username = null, firstName = null;
-                if (item.TryGetProperty("message", out var message))
-                {
-                    if (message.TryGetProperty("text", out var t) && t.ValueKind == JsonValueKind.String) text = t.GetString();
-                    if (message.TryGetProperty("chat", out var chat))
-                    {
-                        if (chat.TryGetProperty("id", out var cid) && cid.TryGetInt64(out var idValue)) chatId = idValue;
-                        if (chat.TryGetProperty("type", out var ct2)) chatType = ct2.GetString();
-                        if (chat.TryGetProperty("username", out var un)) username = un.GetString();
-                        if (chat.TryGetProperty("first_name", out var fn)) firstName = fn.GetString();
-                    }
-                }
-                updates.Add(new TelegramUpdate(updateId, chatId, chatType, text, username, firstName));
+                updates.Add(Read(updateId, item));
             }
         }
         return new TelegramUpdates(updates, null);
     }
+
+    private static TelegramUpdate Read(long updateId, JsonElement item)
+    {
+        TelegramCallback? callback = null;
+        JsonElement message = default;
+        if (item.TryGetProperty("callback_query", out var query))
+        {
+            if (query.TryGetProperty("message", out message) && Text(query, "id") is { } id && Text(query, "data") is { } data
+                && message.TryGetProperty("message_id", out var mid) && mid.TryGetInt64(out var messageId))
+                callback = new TelegramCallback(id, data, messageId);
+        }
+        else if (!item.TryGetProperty("message", out message)) message = default;
+        if (message.ValueKind != JsonValueKind.Object) return new TelegramUpdate(updateId, null, null, null, null, null);
+
+        long? chatId = null;
+        string? chatType = null, username = null, firstName = null;
+        if (message.TryGetProperty("chat", out var chat))
+        {
+            if (chat.TryGetProperty("id", out var cid) && cid.TryGetInt64(out var value)) chatId = value;
+            chatType = Text(chat, "type");
+            username = Text(chat, "username");
+            firstName = Text(chat, "first_name");
+        }
+        if (item.TryGetProperty("callback_query", out _))
+            return new TelegramUpdate(updateId, chatId, chatType, null, username, firstName, Callback: callback);
+
+        var text = Text(message, "text");
+        var image = Photo(message);
+        var other = text is null && image is null
+            && new[] { "voice", "audio", "video", "video_note", "document", "sticker", "location", "contact", "poll" }
+                .Any(kind => message.TryGetProperty(kind, out _));
+        return new TelegramUpdate(updateId, chatId, chatType, text, username, firstName, image, Text(message, "caption"), other);
+    }
+
+    private static TelegramImage? Photo(JsonElement message)
+    {
+        if (message.TryGetProperty("photo", out var sizes) && sizes.ValueKind == JsonValueKind.Array)
+        {
+            string? best = null;
+            foreach (var size in sizes.EnumerateArray())
+            {
+                var bytes = size.TryGetProperty("file_size", out var fs) && fs.TryGetInt64(out var n) ? n : 0;
+                if (bytes <= CaptureSink.MaxImageBytes && Text(size, "file_id") is { } id) best = id;
+            }
+            return best is null ? null : new TelegramImage(best, "photo");
+        }
+        if (message.TryGetProperty("document", out var document)
+            && Text(document, "mime_type")?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true
+            && Text(document, "file_id") is { } fileId)
+            return new TelegramImage(fileId, Text(document, "file_name"));
+        return null;
+    }
+
+    private static string? Text(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 }

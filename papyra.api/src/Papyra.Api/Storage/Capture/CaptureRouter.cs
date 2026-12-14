@@ -8,7 +8,9 @@ using Papyra.Api.Storage.Channels;
 
 namespace Papyra.Api.Storage.Capture;
 
-public sealed record CaptureMessage(int UserId, string Channel, string? Text, byte[]? Photo = null, string? PhotoName = null);
+public sealed record CaptureMessage(
+    int UserId, string Channel, string? Text, Func<CancellationToken, Task<byte[]?>>? Photo = null, string? PhotoName = null,
+    bool Unsupported = false);
 
 public sealed record CaptureReply(string Text, string? UndoId = null);
 
@@ -29,6 +31,7 @@ public static class CaptureCopy
     public const string AlreadyClipped = "Already saved.";
     public const string LinkFailed = "I couldn’t save that link.";
     public const string PhotoFailed = "I couldn’t save that picture.";
+    public const string Unsupported = "I can’t save that kind of message yet.";
     public const string Undone = "Undone.";
     public const string TooLate = "It’s too late to undo that.";
     public const string AlreadyUndone = "Already undone.";
@@ -79,6 +82,7 @@ public sealed class CaptureRouter(
         try
         {
             if (message.Photo is { } photo) return await PhotoAsync(sender, channel, photo, message.PhotoName, text, ct);
+            if (message.Unsupported) return new CaptureReply(CaptureCopy.Unsupported);
 
             var command = CaptureCommand.Parse(text, sender.Today);
             return command.Kind switch
@@ -250,13 +254,16 @@ public sealed class CaptureRouter(
     }
 
     private async Task<CaptureReply> PhotoAsync(
-        Sender sender, ChannelCapture channel, byte[] photo, string? name, string? caption, CancellationToken ct)
+        Sender sender, ChannelCapture channel, Func<CancellationToken, Task<byte[]?>> photo, string? name, string? caption,
+        CancellationToken ct)
     {
         var journalTarget = channel.Target == CaptureTargets.Journal;
         if (journalTarget && !journalSettings.IsEnabled(sender.Uid)) return new CaptureReply(CaptureCopy.JournalOff);
         if (journalTarget && journal.Get(sender.Uid, sender.Today) is { Secure: true }) return new CaptureReply(CaptureCopy.JournalLocked);
 
-        var saved = await sink.SaveImageAsync(sender.Uid, photo, Path.GetFileNameWithoutExtension(name ?? "photo"), ct);
+        var bytes = await photo(ct);
+        var saved = bytes is null ? null
+            : await sink.SaveImageAsync(sender.Uid, bytes, Path.GetFileNameWithoutExtension(name ?? "photo"), ct);
         if (saved is null) return new CaptureReply(CaptureCopy.PhotoFailed);
         var block = string.IsNullOrWhiteSpace(caption) ? $"![[{saved}]]" : $"![[{saved}]]\n\n{caption.Trim()}";
         return journalTarget

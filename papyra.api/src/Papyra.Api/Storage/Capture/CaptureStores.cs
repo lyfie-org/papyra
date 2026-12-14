@@ -22,6 +22,8 @@ public sealed record CaptureConfig
 {
     public string? InboxNoteId { get; init; }
     public string? ChatListNoteId { get; init; }
+    public string? NtfyCursor { get; init; }
+    public List<string> NtfySeen { get; init; } = [];
     public Dictionary<string, ChannelCapture> Channels { get; init; } = new(StringComparer.Ordinal);
 
     public ChannelCapture For(string channel) => Channels.TryGetValue(channel, out var c) ? c : new ChannelCapture();
@@ -91,6 +93,12 @@ public sealed class CaptureSettingsStore(IConfiguration config, IHostEnvironment
     public void SetInboxNote(string userId, string noteId) => Change(userId, c => c with { InboxNoteId = noteId });
 
     public void SetChatList(string userId, string noteId) => Change(userId, c => c with { ChatListNoteId = noteId });
+
+    public void SetNtfyCursor(string userId, string? cursor) =>
+        Change(userId, c => c with { NtfyCursor = cursor, NtfySeen = cursor is null ? [] : c.NtfySeen });
+
+    public void MarkNtfyHandled(string userId, string messageId) =>
+        Change(userId, c => c with { NtfyCursor = messageId, NtfySeen = [.. c.NtfySeen.TakeLast(99), messageId] });
 }
 
 public sealed class CaptureLog

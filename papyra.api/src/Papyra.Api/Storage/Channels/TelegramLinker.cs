@@ -3,6 +3,7 @@ using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Papyra.Api.Data;
 using Papyra.Api.Models;
+using Papyra.Api.Storage.Capture;
 
 namespace Papyra.Api.Storage.Channels;
 
@@ -29,10 +30,11 @@ public enum PollResult
 /// wrong person is noticed. <c>/stop</c> disconnects.
 ///
 /// Papyra only <em>asks</em> Telegram for the bot's messages (a long poll), so it needs no public address.
-/// Anything the bot receives other than these commands is ignored without a reply.
+/// Everything else from a connected chat goes to <see cref="TelegramCapture"/>; strangers get no reply.
 /// </summary>
 public sealed class TelegramLinker(
-    IServiceScopeFactory scopes, InstanceConfigStore config, TelegramApi api, TimeProvider clock, ILogger<TelegramLinker> logger)
+    IServiceScopeFactory scopes, InstanceConfigStore config, TelegramApi api, TimeProvider clock, ILogger<TelegramLinker> logger,
+    TelegramCapture? capture = null)
 {
     public const int CodeMinutes = 10;
     public const int HoldSeconds = 25;
@@ -109,15 +111,25 @@ public sealed class TelegramLinker(
                 logger.LogWarning(ex, "A Telegram message could not be handled");
             }
             offset = Math.Max(offset, update.UpdateId + 1);
+            await config.SetAsync(new Dictionary<string, string?> { [ChannelKeys.TelegramOffset] = offset.ToString() }, ct);
         }
-        await config.SetAsync(new Dictionary<string, string?> { [ChannelKeys.TelegramOffset] = offset.ToString() }, ct);
         return PollResult.Ok;
     }
 
     internal async Task HandleAsync(TelegramUpdate update, string token, CancellationToken ct)
     {
         // Only people writing to the bot privately; groups and channels are ignored.
-        if (update.ChatType != "private" || update.ChatId is not { } chatId || string.IsNullOrWhiteSpace(update.Text)) return;
+        if (update.ChatType != "private" || update.ChatId is not { } chatId) return;
+        if (update.Callback is { } callback)
+        {
+            if (capture is not null) await capture.UndoAsync(callback, chatId, token, ct);
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(update.Text))
+        {
+            if (capture is not null && (update.Image is not null || update.Other)) await capture.HandleAsync(update, chatId, token, ct);
+            return;
+        }
 
         var parts = update.Text.Trim().Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries);
         var command = parts[0].ToLowerInvariant();
@@ -131,11 +143,15 @@ public sealed class TelegramLinker(
                 await LinkAsync(chatId, update, argument, token, ct);
                 break;
             case "/start":
+                if (capture is not null && await capture.HandleAsync(update, chatId, token, ct)) break;
                 await ReplyAsync(token, chatId,
                     "To connect Papyra, open Papyra → Settings → Notifications → Telegram and use the link it gives you.", ct);
                 break;
             case "/stop":
                 await UnlinkAsync(chatId, token, ct);
+                break;
+            default:
+                if (capture is not null) await capture.HandleAsync(update, chatId, token, ct);
                 break;
         }
     }

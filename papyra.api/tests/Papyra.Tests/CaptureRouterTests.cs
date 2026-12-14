@@ -78,6 +78,8 @@ public sealed class CaptureRouterTests
         return new Bot(app, router, settings, history, clock);
     }
 
+    private static Func<CancellationToken, Task<byte[]?>> Bytes(byte[] value) => _ => Task.FromResult<byte[]?>(value);
+
     private static string Lf(string body) => body.Replace("\r\n", "\n");
 
     [Theory]
@@ -222,7 +224,7 @@ public sealed class CaptureRouterTests
         bot.Accept(channel: NotificationCatalog.Ntfy);
         await bot.Say("/todo from my watch", NotificationCatalog.Ntfy);
         Assert.Contains("from my watch", (await bot.Titled(CaptureRouter.TodoTitle)).Body);
-        Assert.Single((await bot.Notes()).Where(n => n.Kind == "todo"));
+        Assert.Single(await bot.Notes(), n => n.Kind == "todo");
 
         await app.Client.PutAsJsonAsync("/api/notes/chores", new NoteWrite("Chores", null, null, false, false, "- [ ] bins", Kind: "todo"));
         bot.Accept(CaptureTargets.Todo, "chores");
@@ -247,7 +249,7 @@ public sealed class CaptureRouterTests
         Assert.Equal(HttpStatusCode.OK, (await PutDay(app.Client, app.Today, new { secure = true })).StatusCode);
         var locked = await File.ReadAllTextAsync(app.FileFor(app.Today));
         Assert.Equal(CaptureCopy.JournalLocked, (await bot.Say("/journal more"))!.Text);
-        Assert.Equal(CaptureCopy.JournalLocked, (await bot.Router.HandleAsync(new CaptureMessage(bot.User, Telegram, null, Png, "p.png"), default))!.Text);
+        Assert.Equal(CaptureCopy.JournalLocked, (await bot.Router.HandleAsync(new CaptureMessage(bot.User, Telegram, null, Bytes(Png), "p.png"), default))!.Text);
         Assert.Equal(locked, await File.ReadAllTextAsync(app.FileFor(app.Today)));
 
         var settings = app.Factory.Services.GetRequiredService<JournalSettings>();
@@ -270,14 +272,14 @@ public sealed class CaptureRouterTests
         Assert.StartsWith("for later", clip.Body);
         Assert.Equal(CaptureCopy.AlreadyClipped, (await bot.Say("https://example.com/story"))!.Text);
 
-        var picture = await bot.Router.HandleAsync(new CaptureMessage(bot.User, Telegram, "the shed", Png, "IMG_1.png"), default);
+        var picture = await bot.Router.HandleAsync(new CaptureMessage(bot.User, Telegram, "the shed", Bytes(Png), "IMG_1.png"), default);
         Assert.Equal("Picture added to your Chat inbox.", picture!.Text);
         var inbox = await bot.Titled(CaptureRouter.InboxTitle);
         var file = Assert.Single(MediaRefParser.Extract(inbox.Body));
         Assert.True(File.Exists(Path.Combine(app.Dir, "users", app.Uid, "media", file)));
         Assert.Contains("the shed", inbox.Body);
 
-        var junk = await bot.Router.HandleAsync(new CaptureMessage(bot.User, Telegram, null, [1, 2, 3], "x.png"), default);
+        var junk = await bot.Router.HandleAsync(new CaptureMessage(bot.User, Telegram, null, Bytes([1, 2, 3]), "x.png"), default);
         Assert.Equal(CaptureCopy.PhotoFailed, junk!.Text);
     });
 

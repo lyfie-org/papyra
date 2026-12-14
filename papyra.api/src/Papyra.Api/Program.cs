@@ -239,6 +239,10 @@ builder.Services.AddSingleton<CaptureSink>();
 builder.Services.AddSingleton<CaptureSettingsStore>();
 builder.Services.AddSingleton<CaptureHistory>();
 builder.Services.AddSingleton<CaptureRouter>();
+builder.Services.AddSingleton<CaptureLinks>();
+builder.Services.AddSingleton<TelegramCapture>();
+builder.Services.AddSingleton<NtfyCapture>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<NtfyCapture>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<WebArchiverService>());
 
 // Event-driven outbound webhooks (HMAC-signed). Singleton so the note-write endpoint
@@ -7648,6 +7652,7 @@ app.MapUpdates();
 app.MapChecklist();
 app.MapTodos();
 app.MapClip();
+app.MapCapture();
 app.MapFallback("{*path:nonfile}", async (HttpContext context) =>
 {
     if (!await appShell.TryServeIndexAsync(context)) context.Response.StatusCode = StatusCodes.Status404NotFound;
