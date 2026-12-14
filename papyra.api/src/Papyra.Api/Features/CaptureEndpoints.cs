@@ -25,7 +25,7 @@ public static class CaptureEndpoints
 
     private static async Task<IResult> Get(
         ClaimsPrincipal user, CaptureLinks links, CaptureSettingsStore settings, CaptureHistory history,
-        InstanceConfigStore config, NtfyCapture ntfy, TimeProvider clock, CancellationToken ct)
+        InstanceConfigStore config, NtfyCapture ntfy, DiscordCapture discord, TimeProvider clock, CancellationToken ct)
     {
         var me = Me(user);
         var uid = me.ToString();
@@ -37,6 +37,20 @@ public static class CaptureEndpoints
             var destination = await links.DestinationAsync(me, channel, ct);
             var choice = saved.For(channel);
             string? sendTo = null, problem = null;
+            var linked = destination is not null;
+            if (channel == NotificationCatalog.Discord)
+            {
+                if (destination is not null && destination.Kind != DiscordChannel.DirectKind)
+                {
+                    linked = false;
+                    problem = "needs_direct";
+                }
+                else if (linked)
+                {
+                    sendTo = config.GetOrEmpty(ChannelKeys.DiscordBotUsername);
+                    if (choice.Accept) problem = discord.Problem;
+                }
+            }
             if (channel == NotificationCatalog.Ntfy && destination is not null && links.NtfyTopic(destination) is { } topic)
             {
                 if (!NtfyInbox.TopicFits(topic)) problem = "topic_unsuitable";
@@ -48,7 +62,7 @@ public static class CaptureEndpoints
             }
             channels.Add(new
             {
-                channel, serverOn, linked = destination is not null, accept = choice.Accept, target = choice.Target,
+                channel, serverOn, linked, accept = choice.Accept, target = choice.Target,
                 todoNoteId = choice.TodoNoteId, sendTo, problem,
             });
         }
@@ -64,7 +78,7 @@ public static class CaptureEndpoints
 
     private static async Task<IResult> Put(
         string channel, CaptureChannelWrite body, ClaimsPrincipal user, CaptureLinks links, CaptureSettingsStore settings,
-        VaultState state, NtfyCapture ntfy, CancellationToken ct)
+        VaultState state, NtfyCapture ntfy, DiscordCapture discord, CancellationToken ct)
     {
         if (!CaptureLinks.Receiving.Contains(channel)) return Results.NotFound();
         var me = Me(user);
@@ -93,6 +107,7 @@ public static class CaptureEndpoints
 
         settings.SetChannel(uid, channel, next);
         if (channel == NotificationCatalog.Ntfy) ntfy.Nudge();
+        if (channel == NotificationCatalog.Discord) discord.Nudge();
         return Results.NoContent();
     }
 
@@ -105,6 +120,8 @@ public static class CaptureEndpoints
             return Conflict("off", "An administrator hasn't turned this notification service on.");
         if (await links.DestinationAsync(userId, channel, ct) is not { } destination)
             return Conflict("not_linked", "Connect this notification service first.");
+        if (channel == NotificationCatalog.Discord && destination.Kind != DiscordChannel.DirectKind)
+            return Conflict("needs_direct", "A channel webhook can only send. Connect Discord direct messages to capture from it.");
         if (channel == NotificationCatalog.Ntfy && (links.NtfyTopic(destination) is not { } topic || !NtfyInbox.TopicFits(topic)))
             return Conflict("topic_unsuitable",
                 $"Anyone who knows the topic could add to your notes, so it needs {NtfyEndpoints.StrongTopicLength} to {NtfyInbox.MaxTopicLength} characters. Set ntfy up again with a new topic.");

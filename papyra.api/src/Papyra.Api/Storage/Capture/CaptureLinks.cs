@@ -24,12 +24,37 @@ public static class NtfyInbox
 public sealed class CaptureLinks(
     IServiceScopeFactory scopes, InstanceConfigStore config, SecretBox secrets, CaptureSettingsStore settings)
 {
-    public static readonly IReadOnlyList<string> Receiving = [NotificationCatalog.Telegram, NotificationCatalog.Ntfy];
+    public static readonly IReadOnlyList<string> Receiving = [NotificationCatalog.Telegram, NotificationCatalog.Discord, NotificationCatalog.Ntfy];
 
     public async Task<bool> IsOnForServerAsync(string channel, CancellationToken ct)
     {
         await config.EnsureLoadedAsync(ct);
-        return config.GetBool(ChannelKeys.Enabled(channel));
+        return config.GetBool(ChannelKeys.Enabled(channel))
+            && (channel != NotificationCatalog.Discord || DiscordChannel.DirectMessagesAvailable(config));
+    }
+
+    public async Task<int?> DiscordUserAsync(string discordUserId, CancellationToken ct)
+    {
+        using var scope = scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        return await db.ChannelDestinations.AsNoTracking()
+            .Where(d => d.Channel == NotificationCatalog.Discord && d.Kind == DiscordChannel.DirectKind
+                && d.Handle == discordUserId && d.Verified && d.Enabled)
+            .OrderByDescending(d => d.CreatedUtc).Select(d => (int?)d.UserId).FirstOrDefaultAsync(ct);
+    }
+
+    public async Task<string?> DiscordTokenToListenWithAsync(CancellationToken ct)
+    {
+        if (!await IsOnForServerAsync(NotificationCatalog.Discord, ct)) return null;
+        using var scope = scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var people = await db.ChannelDestinations.AsNoTracking()
+            .Where(d => d.Channel == NotificationCatalog.Discord && d.Kind == DiscordChannel.DirectKind && d.Verified && d.Enabled
+                && db.Users.Any(u => u.Id == d.UserId && u.DisabledUtc == null && u.DeletionScheduledUtc == null))
+            .Select(d => d.UserId).ToListAsync(ct);
+        return people.Any(id => settings.Read(id.ToString()).For(NotificationCatalog.Discord).Accept)
+            ? config.Get(ChannelKeys.DiscordBotToken)
+            : null;
     }
 
     public async Task<ChannelDestination?> DestinationAsync(int userId, string channel, CancellationToken ct)

@@ -243,6 +243,9 @@ builder.Services.AddSingleton<CaptureLinks>();
 builder.Services.AddSingleton<TelegramCapture>();
 builder.Services.AddSingleton<NtfyCapture>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<NtfyCapture>());
+builder.Services.AddSingleton<DiscordGateway>();
+builder.Services.AddSingleton<DiscordCapture>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<DiscordCapture>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<WebArchiverService>());
 
 // Event-driven outbound webhooks (HMAC-signed). Singleton so the note-write endpoint

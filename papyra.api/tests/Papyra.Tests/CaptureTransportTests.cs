@@ -119,7 +119,7 @@ public sealed class CaptureTransportTests : IAsyncLifetime
 
     private readonly ConcurrentQueue<string> _logged = new();
 
-    private sealed class Warnings(ConcurrentQueue<string> into) : ILoggerProvider, ILogger
+    internal sealed class Warnings(ConcurrentQueue<string> into) : ILoggerProvider, ILogger
     {
         public ILogger CreateLogger(string categoryName) => this;
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
@@ -133,11 +133,19 @@ public sealed class CaptureTransportTests : IAsyncLifetime
         public void Dispose() { }
     }
 
+    internal static void WithoutNotificationDelivery(IServiceCollection services)
+    {
+        var worker = services.Single(d => d.ServiceType == typeof(IHostedService)
+            && d.ImplementationFactory?.Method.ReturnType == typeof(ChannelDeliveryService));
+        services.Remove(worker);
+    }
+
     private Task With(Func<App, Task> test) => WithAppAsync(test, services: s =>
     {
         s.AddSingleton<ILoggerProvider>(new Warnings(_logged));
         s.RemoveAll<OutboundPolicy>();
         s.AddSingleton(sp => new OutboundPolicy(sp.GetRequiredService<InstanceConfigStore>(), allowLoopback: true));
+        WithoutNotificationDelivery(s);
         s.RemoveAll<TelegramApi>();
         s.AddSingleton(sp => new TelegramApi(sp.GetRequiredService<OutboundPolicy>()) { BaseUrl = _url });
         foreach (var poller in s.Where(d => d.ImplementationType == typeof(TelegramPoller)).ToList()) s.Remove(poller);
