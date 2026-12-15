@@ -66,7 +66,41 @@ COPY --from=frontend /build/papyra.api/src/Papyra.Api/wwwroot papyra.api/src/Pap
 RUN dotnet publish papyra.api/src/Papyra.Api/Papyra.Api.csproj \
       -c Release \
       -o /app/publish \
-      --no-restore
+      --no-restore \
+ && rm -f /app/publish/runtimes/linux-*/libwhisper.so /app/publish/runtimes/linux-*/libggml*.so
+
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-alpine AS whisper-target
+
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/aspnet:10.0-alpine AS whisper
+RUN apk add --no-cache cmake ninja clang lld
+COPY --from=whisper-target / /sysroot
+RUN apk --root /sysroot --no-scripts add --no-cache musl-dev g++ linux-headers
+ADD https://github.com/ggml-org/whisper.cpp.git#f24588a272ae8e23280d9c220536437164e6ed28 /src
+RUN set -eu; \
+    arch="$(cat /sysroot/etc/apk/arch)"; target="$arch-alpine-linux-musl"; \
+    case "$arch" in x86_64) rid=linux-x64 ;; aarch64) rid=linux-arm64 ;; *) echo "No speech engine for $arch" >&2; exit 1 ;; esac; \
+    build() { \
+      out="/out/$1"; dir="/build/$1"; shift; \
+      cmake -S /src -B "$dir" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON \
+        -DWHISPER_BUILD_EXAMPLES=OFF -DWHISPER_BUILD_TESTS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DGGML_CCACHE=OFF \
+        -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON '-DCMAKE_INSTALL_RPATH=$ORIGIN' \
+        -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR="$arch" -DCMAKE_SYSROOT=/sysroot \
+        -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_ASM_COMPILER=clang \
+        -DCMAKE_C_COMPILER_TARGET="$target" -DCMAKE_CXX_COMPILER_TARGET="$target" -DCMAKE_ASM_COMPILER_TARGET="$target" \
+        -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld -DCMAKE_MODULE_LINKER_FLAGS=-fuse-ld=lld "$@"; \
+      cmake --build "$dir" --target whisper; \
+      mkdir -p "$out"; \
+      for lib in libwhisper.so:libwhisper.so:libwhisper.so.1 libggml.so:libggml-whisper.so:libggml.so.0 \
+                 libggml-base.so:libggml-base-whisper.so:libggml-base.so.0 libggml-cpu.so:libggml-cpu-whisper.so:libggml-cpu.so.0; do \
+        built="${lib%%:*}"; rest="${lib#*:}"; name="${rest%%:*}"; soname="${rest#*:}"; \
+        cp -L "$(find "$dir" -name "$built" | head -n 1)" "$out/$name"; \
+        ln -s "$name" "$out/$soname"; \
+      done; \
+    }; \
+    build "$rid"; \
+    if [ "$arch" = x86_64 ]; then \
+      build noavx/linux-x64 -DGGML_AVX=OFF -DGGML_AVX2=OFF -DGGML_FMA=OFF -DGGML_F16C=OFF -DGGML_BMI2=OFF -DGGML_AVX_VNNI=OFF; \
+    fi
 
 # ─── Stage 4: Runtime ─────────────────────────────────────────────────────────
 FROM mcr.microsoft.com/dotnet/aspnet:10.0-alpine AS runtime
@@ -81,6 +115,7 @@ ENV DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false
 WORKDIR /app
 
 COPY --from=dotnet-publish /app/publish ./
+COPY --from=whisper /out/ ./runtimes/
 COPY --from=collab /build/papyra.collab/dist/server.mjs ./collab/server.mjs
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh

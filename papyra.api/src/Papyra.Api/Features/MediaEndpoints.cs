@@ -61,7 +61,7 @@ public static class MediaEndpoints
         // records (the journal) knows whether to hand over a WAV.
         app.MapGet("/api/media/limits", (HttpResponse response, AudioTranscriptionService transcription) =>
         {
-            response.Headers.CacheControl = "private, max-age=3600";
+            response.Headers.CacheControl = "no-cache";
             return Results.Ok(MediaLimits.Describe(transcription.Enabled));
         }).RequireAuthorization();
 
@@ -93,19 +93,19 @@ public static class MediaEndpoints
         }).RequireAuthorization();
 
         app.MapGet("/api/media/{filename}/meta", (string filename, HttpContext http, MediaReferences refs,
-            MediaMetaStore store, MediaTextStore texts, UnlockTokenStore unlock, IConfiguration config,
+            MediaMetaStore store, MediaTextStore texts, MediaJobQueue jobs, UnlockTokenStore unlock, IConfiguration config,
             IHostEnvironment env, ILoggerFactory lf) =>
         {
             var own = ResolveOwn(http, filename, refs, unlock, config, env, lf);
             if (own.Error is not null) return own.Error;
             var uid = Uid(http.User);
             var meta = store.Get(uid, own.Path!);
-            return meta is null ? Results.NotFound() : Results.Ok(Client(meta, TextKind(texts, uid, meta.Name)));
+            return meta is null ? Results.NotFound() : Results.Ok(Client(meta, TextState(texts, jobs, uid, meta.Name)));
         }).RequireAuthorization();
 
         // Batch: the editor asks for every embed's shape at once, before any loads.
         app.MapPost("/api/media/meta", (MediaMetaBatch body, HttpContext http, MediaReferences refs,
-            MediaMetaStore store, MediaTextStore texts, UnlockTokenStore unlock, IConfiguration config,
+            MediaMetaStore store, MediaTextStore texts, MediaJobQueue jobs, UnlockTokenStore unlock, IConfiguration config,
             IHostEnvironment env, ILoggerFactory lf) =>
         {
             var names = Distinct(body.Names);
@@ -116,7 +116,7 @@ public static class MediaEndpoints
             {
                 var own = ResolveOwn(http, name, refs, unlock, config, env, lf);
                 result[name] = own.Error is null && store.Get(uid, own.Path!) is { } meta
-                    ? Client(meta, TextKind(texts, uid, meta.Name))
+                    ? Client(meta, TextState(texts, jobs, uid, meta.Name))
                     : null;
             }
             return Results.Ok(result);
@@ -137,6 +137,16 @@ public static class MediaEndpoints
             var text = kind is null ? null : texts.Read(uid, name, kind);
             http.Response.Headers.CacheControl = Revalidate;
             return string.IsNullOrWhiteSpace(text) ? Results.NotFound() : Results.Ok(new { kind, text });
+        }).RequireAuthorization();
+
+        app.MapPost("/api/media/{filename}/text/retry", (string filename, HttpContext http, MediaReferences refs,
+            MediaJobQueue jobs, UnlockTokenStore unlock, IConfiguration config, IHostEnvironment env, ILoggerFactory lf) =>
+        {
+            var own = ResolveOwn(http, filename, refs, unlock, config, env, lf);
+            if (own.Error is not null) return own.Error;
+            return jobs.Retry(Uid(http.User), Path.GetFileName(own.Path!), MediaTextStore.Transcript)
+                ? Results.Accepted()
+                : Results.Conflict(new { error = "There is nothing to try again." });
         }).RequireAuthorization();
 
         // ── Share link (anonymous; the token is the authorisation) ──
@@ -518,6 +528,13 @@ public static class MediaEndpoints
         foreach (var kind in (string[])[MediaTextStore.Transcript, MediaTextStore.Ocr])
             if (texts.Read(uid, name, kind) is { Length: > 0 } t && !string.IsNullOrWhiteSpace(t)) return kind;
         return null;
+    }
+
+    private static string? TextState(MediaTextStore texts, MediaJobQueue jobs, string uid, string name)
+    {
+        if (TextKind(texts, uid, name) is { } kind) return kind;
+        if (jobs.IsPending(uid, name, MediaTextStore.Transcript)) return "pending";
+        return jobs.HasFailed(uid, name, MediaTextStore.Transcript) ? "failed" : null;
     }
 
     private static object Client(MediaMeta m, string? text = null) => new

@@ -25,7 +25,10 @@ using Papyra.Api.Security;
 using Papyra.Api.Storage;
 using Papyra.Api.Storage.Capture;
 using Papyra.Api.Storage.Channels;
+using Papyra.Api.Storage.Speech;
 using Scalar.AspNetCore;
+
+if (args is [SpeechProbe.Argument, var probedModel]) Environment.Exit(await SpeechProbe.RunAsync(probedModel));
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -223,6 +226,9 @@ builder.Services.AddSingleton<NoteBodyWriter>();
 // (Whisper), each a no-op unless configured — through one persisted, retrying
 // queue fed by note saves, a boot scan and per-user media watchers.
 builder.Services.AddSingleton<OcrProcessorService>();
+builder.Services.AddSingleton<ISpeechProbe, SpeechProbe>();
+builder.Services.AddSingleton<SpeechModelService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<SpeechModelService>());
 builder.Services.AddSingleton<AudioTranscriptionService>();
 builder.Services.AddSingleton<IMediaJobHandler>(sp => sp.GetRequiredService<OcrProcessorService>());
 builder.Services.AddSingleton<IMediaJobHandler>(sp => sp.GetRequiredService<AudioTranscriptionService>());
@@ -6916,6 +6922,12 @@ app.MapPost("/api/system/rebuild-index", async (
 // Upload, originals, thumbnails and metadata — for the owner, for sharees and
 // for share links — live in Features/MediaEndpoints.cs.
 app.MapMedia();
+app.MapTranscription();
+var speechModels = app.Services.GetRequiredService<SpeechModelService>();
+speechModels.Ready += atStart =>
+{
+    if (atStart) app.Services.GetRequiredService<MediaJobQueue>().ScanAll(app.Lifetime.ApplicationStopping);
+};
 app.MapNoteExport();
 app.MapInstanceBackup();
 

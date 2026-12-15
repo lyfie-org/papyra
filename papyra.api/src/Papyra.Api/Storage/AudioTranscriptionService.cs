@@ -1,5 +1,6 @@
 using System.Text;
 using Papyra.Api.Models;
+using Papyra.Api.Storage.Speech;
 using Whisper.net;
 
 namespace Papyra.Api.Storage;
@@ -12,39 +13,37 @@ namespace Papyra.Api.Storage;
 // merged into a live room rather than written over it, and shown in an open
 // editor.
 //
-// Graceful degradation: with no model configured/present (or a runtime load
-// failure), Enabled is false and nothing is queued for it. Only WAV is decoded
+// Graceful degradation: with no model installed (or one the engine cannot load),
+// Enabled is false and nothing is queued for it. Only WAV is decoded
 // in-process; compressed audio would need an external decoder (not bundled), so
 // it isn't accepted.
 public sealed class AudioTranscriptionService : IMediaJobHandler, IDisposable
 {
-    private readonly string? _modelPath;
+    private readonly SpeechModelService _speech;
     private readonly VaultState _state;
     private readonly MediaReferences _refs;
     private readonly NoteBodyWriter _writer;
     private readonly ILogger<AudioTranscriptionService> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private WhisperFactory? _factory;
-    private bool _broken;
+    private string? _loaded;
 
-    public AudioTranscriptionService(IConfiguration config, VaultState state, MediaReferences refs,
+    public AudioTranscriptionService(SpeechModelService speech, VaultState state, MediaReferences refs,
         NoteBodyWriter writer, ILogger<AudioTranscriptionService> logger)
     {
+        _speech = speech;
         _state = state;
         _refs = refs;
         _writer = writer;
         _logger = logger;
-        var modelPath = config["Whisper:ModelPath"];
-        _modelPath = !string.IsNullOrWhiteSpace(modelPath) && File.Exists(modelPath) ? modelPath : null;
-        if (_modelPath is null)
-            logger.LogInformation(
-                "Audio transcription disabled: no Whisper model at '{Path}' (set Whisper:ModelPath to enable).",
-                modelPath ?? string.Empty);
+        speech.Changed += () => _ = ReleaseAsync();
     }
 
     public string Kind => MediaTextStore.Transcript;
 
-    public bool Enabled => _modelPath is not null && !_broken;
+    public bool Enabled => _speech.ModelPath is not null;
+
+    public bool ReadsLockedMedia => false;
 
     public bool Accepts(string fileName) =>
         string.Equals(Path.GetExtension(fileName), ".wav", StringComparison.OrdinalIgnoreCase);
@@ -95,18 +94,33 @@ public sealed class AudioTranscriptionService : IMediaJobHandler, IDisposable
 
     private WhisperFactory? Factory()
     {
-        if (_factory is not null || _broken || _modelPath is null) return _factory;
+        var path = _speech.ModelPath;
+        if (path is null) return null;
+        if (_factory is not null && _loaded == path) return _factory;
+        Drop();
+        _factory = WhisperFactory.FromPath(path);
+        _loaded = path;
+        return _factory;
+    }
+
+    private void Drop()
+    {
+        _factory?.Dispose();
+        _factory = null;
+        _loaded = null;
+    }
+
+    private async Task ReleaseAsync()
+    {
+        await _gate.WaitAsync();
         try
         {
-            _factory = WhisperFactory.FromPath(_modelPath);
-            _logger.LogInformation("Audio transcription enabled.");
+            if (_loaded != _speech.ModelPath) Drop();
         }
-        catch (Exception ex)
+        finally
         {
-            _broken = true;
-            _logger.LogWarning(ex, "Failed to load Whisper model; audio transcription disabled.");
+            _gate.Release();
         }
-        return _factory;
     }
 
     // The append format is pure + deterministic, so it's a unit-testable seam.
@@ -119,7 +133,7 @@ public sealed class AudioTranscriptionService : IMediaJobHandler, IDisposable
 
     public void Dispose()
     {
-        _factory?.Dispose();
+        Drop();
         _gate.Dispose();
     }
 }

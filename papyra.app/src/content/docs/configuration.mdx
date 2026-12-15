@@ -19,7 +19,8 @@ defaults are what most installations want.
 | `PAPYRA_TRUSTED_PROXIES` | — | Proxy IPs whose forwarded headers to believe. |
 | `PAPYRA_WEBAUTHN_DOMAIN` | `localhost` | Bare hostname passkeys are bound to. |
 | `PAPYRA_WEBAUTHN_ORIGINS` | — | Full origins passkeys may be used from. |
-| `PAPYRA_WHISPER_MODEL_PATH` | — | Enables audio transcription. |
+| `PAPYRA_WHISPER_MODEL_PATH` | — | Enables audio transcription with a Whisper model file you supply. |
+| `PAPYRA_WHISPER_MODEL_URL` | Hugging Face | Where a speech model is downloaded from, for a mirror of your own. |
 | `PAPYRA_OCR_TESSDATA_PATH` | — | Enables OCR of images. |
 | `PAPYRA_UPDATE_CHECK_ENABLED` | `true` | The daily check for a newer version. Set `false` to turn it off. |
 | `PAPYRA_NTFY_URL`, `PAPYRA_NTFY_TOKEN` | — | Set ntfy up on first start instead of in Settings. Read once. [Details](/docs/notifications/#in-your-compose-file). |

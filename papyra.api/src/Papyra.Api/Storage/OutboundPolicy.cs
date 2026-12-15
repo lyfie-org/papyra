@@ -46,6 +46,7 @@ public sealed class OutboundPolicy
 
     private readonly InstanceConfigStore _config;
     private readonly bool _allowLoopback;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _trusted = new(StringComparer.Ordinal);
     private readonly Lazy<SocketsHttpHandler> _handler;
     private readonly Lazy<HttpClient> _client;
 
@@ -135,10 +136,15 @@ public sealed class OutboundPolicy
     /// <summary>The hosts and addresses the admin has said may be reached, lowercased, in the order written.</summary>
     public IReadOnlyList<string> AllowedHosts() => ParseList(_config.Get(AllowedHostsKey));
 
+    public void Trust(string host)
+    {
+        if (Normalize(host) is { } wanted) _trusted[wanted] = true;
+    }
+
     public bool IsHostAllowed(string host)
     {
         var wanted = Normalize(host);
-        return wanted is not null && AllowedHosts().Contains(wanted, StringComparer.Ordinal);
+        return wanted is not null && (_trusted.ContainsKey(wanted) || AllowedHosts().Contains(wanted, StringComparer.Ordinal));
     }
 
     /// <summary>Entries in a stored list, tolerant of stray spaces, blank lines and repeats.</summary>

@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Threading.Channels;
+using Microsoft.AspNetCore.SignalR;
+using Papyra.Api.Hubs;
 
 namespace Papyra.Api.Storage;
 
@@ -16,6 +18,8 @@ public interface IMediaJobHandler
 
     /// <summary>False when the engine isn't installed/configured: nothing is queued for it.</summary>
     bool Enabled { get; }
+
+    bool ReadsLockedMedia => true;
 
     /// <summary>Whether this file (by its stored name) is something it can read.</summary>
     bool Accepts(string fileName);
@@ -55,6 +59,7 @@ public sealed class MediaJobQueue : BackgroundService
     private readonly IConfiguration _config;
     private readonly string _contentRoot;
     private readonly ILogger<MediaJobQueue> _logger;
+    private readonly IHubContext<NotesHub>? _hub;
 
     private readonly Channel<Job> _channel = Channel.CreateUnbounded<Job>();
     private readonly ConcurrentDictionary<string, Job> _pending = new(StringComparer.Ordinal);
@@ -70,7 +75,7 @@ public sealed class MediaJobQueue : BackgroundService
 
     public MediaJobQueue(IEnumerable<IMediaJobHandler> handlers, MediaTextStore texts, MediaReferences refs,
         VaultState state, SearchIndexService search, IConfiguration config, IHostEnvironment env,
-        ILogger<MediaJobQueue> logger)
+        ILogger<MediaJobQueue> logger, IHubContext<NotesHub>? hub = null)
     {
         _handlers = handlers.ToList();
         _texts = texts;
@@ -80,6 +85,7 @@ public sealed class MediaJobQueue : BackgroundService
         _config = config;
         _contentRoot = env.ContentRootPath;
         _logger = logger;
+        _hub = hub;
         Load();
     }
 
@@ -92,6 +98,19 @@ public sealed class MediaJobQueue : BackgroundService
 
     /// <summary>Jobs that gave up after <see cref="MaxAttempts"/>.</summary>
     public IReadOnlyCollection<Job> Failed => _failed.Values.ToList();
+
+    public bool IsPending(string uid, string name, string kind) => _pending.ContainsKey(Key(uid, name, kind));
+
+    public bool HasFailed(string uid, string name, string kind) => _failed.ContainsKey(Key(uid, name, kind));
+
+    public bool Retry(string uid, string name, string kind)
+    {
+        if (!_handlers.Any(h => h.Kind == kind && h.Enabled && h.Accepts(name))) return false;
+        if (!_failed.TryRemove(Key(uid, name, kind), out _)) return false;
+        Persist();
+        Enqueue(uid, name);
+        return true;
+    }
 
     /// <summary>Queue text jobs for the attachments <paramref name="body"/> references that <paramref name="prior"/> didn't.</summary>
     public void EnqueueNewRefs(string uid, string? prior, string? body)
@@ -120,16 +139,8 @@ public sealed class MediaJobQueue : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
-        if (!_handlers.Any(h => h.Enabled))
-        {
-            _logger.LogInformation("Attachment text jobs off: no OCR or transcription engine is configured.");
-            return;
-        }
-
-        // Resume what a previous run left, then look for referenced files that
-        // never got their text (uploads while the engine was off, a lost queue).
         foreach (var job in _pending.Values) _channel.Writer.TryWrite(job);
-        _ = Task.Run(() => ScanAll(ct), ct);
+        if (_handlers.Any(h => h.Enabled)) _ = Task.Run(() => ScanAll(ct), ct);
 
         await foreach (var job in _channel.Reader.ReadAllAsync(ct))
         {
@@ -139,7 +150,7 @@ public sealed class MediaJobQueue : BackgroundService
         }
     }
 
-    private void ScanAll(CancellationToken ct)
+    public void ScanAll(CancellationToken ct)
     {
         var usersDir = PapyraPaths.UsersDir(_config, _contentRoot);
         if (!Directory.Exists(usersDir)) return;
@@ -173,7 +184,8 @@ public sealed class MediaJobQueue : BackgroundService
         var handler = _handlers.FirstOrDefault(h => h.Kind == job.Kind && h.Enabled);
         var path = Path.Combine(PapyraPaths.UserMediaDir(_config, _contentRoot, job.UserId), job.Name);
         // Gone, or no longer part of any note: nothing to do (a later reference re-queues it).
-        if (handler is null || !File.Exists(path) || !IsReferenced(job.UserId, job.Name))
+        if (handler is null || !File.Exists(path) || !IsReferenced(job.UserId, job.Name)
+            || (!handler.ReadsLockedMedia && !IsOpenlyReferenced(job.UserId, job.Name)))
         {
             Done(key);
             return;
@@ -194,6 +206,7 @@ public sealed class MediaJobQueue : BackgroundService
                 _failed[key] = next;
                 Persist();
                 _logger.LogWarning(ex, "Gave up reading {Kind} text from {Name} after {Attempts} attempts", job.Kind, job.Name, next.Attempts);
+                await AnnounceAsync(job.UserId, job.Name, ct);
                 return;
             }
             _pending[key] = next;
@@ -205,6 +218,7 @@ public sealed class MediaJobQueue : BackgroundService
         _texts.Write(job.UserId, job.Name, job.Kind, text);
         _search.IndexNotes(job.UserId, _refs.Referrers(job.UserId, job.Name));
         Done(key);
+        await AnnounceAsync(job.UserId, job.Name, ct);
         _logger.LogInformation("Read {Kind} text from {Name} ({Chars} characters)", job.Kind, job.Name, text.Length);
         if (text.Length > 0)
         {
@@ -218,6 +232,14 @@ public sealed class MediaJobQueue : BackgroundService
 
     private bool IsReferenced(string uid, string name) =>
         _state.SnapshotAll(uid).Any(n => !n.Trashed && _refs.References(n, name));
+
+    private bool IsOpenlyReferenced(string uid, string name) =>
+        _state.SnapshotAll(uid).Any(n => !n.Trashed && !n.Secure && _refs.References(n, name));
+
+    private async Task AnnounceAsync(string uid, string name, CancellationToken ct)
+    {
+        if (_hub is not null) await _hub.Clients.User(uid).SendAsync("MediaTextReady", new { name }, ct);
+    }
 
     private void Done(string key)
     {
