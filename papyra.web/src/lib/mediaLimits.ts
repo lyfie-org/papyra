@@ -30,6 +30,12 @@ export function loadMediaLimits(fetcher: typeof fetch = (...a) => fetch(...a)): 
   return loading;
 }
 
+export function refreshMediaLimits(fetcher: typeof fetch = (...a) => fetch(...a)): Promise<MediaLimitTable | null> {
+  return fetcher('/api/media/limits')
+    .then(async (res) => (res.ok ? (table = (await res.json()) as MediaLimitTable) : table))
+    .catch(() => table);
+}
+
 /** For tests. */
 export function setMediaLimits(next: MediaLimitTable | null): void {
   table = next;

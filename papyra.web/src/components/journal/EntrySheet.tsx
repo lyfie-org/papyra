@@ -43,11 +43,10 @@ import type { JournalBridge } from '../../lib/journalBridge';
 import { insertTodoEmbed, insertTranscript, insertWikilink } from '../../lib/journalEditorOps';
 import { placeCaretNear } from '../../lib/nearestCaret';
 import { createJournalSlashCommands } from '../../lib/journalSlash';
-import { newRefs } from '../../lib/journalMedia';
 import { canRecordVoice } from '../../lib/journalVoice';
-import { extractMediaRefs } from '../../lib/mediaRefs';
-import { loadMediaLimits } from '../../lib/mediaLimits';
-import { beginTask } from '../../lib/progress';
+import { refreshMediaLimits } from '../../lib/mediaLimits';
+import VoiceTranscripts from '../VoiceTranscripts';
+import { useAuth } from '../../hooks/useAuth';
 import TodoPicker from './TodoPicker';
 import VoiceRecorder from './VoiceRecorder';
 import PhotoStrip from './PhotoStrip';
@@ -98,6 +97,7 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const touch = useTouchDevice();
+  const isAdmin = useAuth().user?.role === 'Admin';
   const { focus, enter: enterFocus, exit: exitFocus } = useFocus();
   const todayQuery = useJournalToday();
   const prefs = todayQuery.data?.settings;
@@ -115,7 +115,7 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
   const [pickingTodo, setPickingTodo] = useState(false);
   // A voice note being made: how to put the finished file in the page, given by whatever started it.
   const [voice, setVoice] = useState<{ upload: (file: File) => Promise<void> } | null>(null);
-  const [transcribes, setTranscribes] = useState(false);
+  const [transcribes, setTranscribes] = useState<boolean | null>(null);
   const [unlocked, setUnlocked] = useState(false);
   const locked = !!entry?.locked && !unlocked;
   const readOnly = !!entry && (entry.future || entry.trashed);
@@ -338,53 +338,18 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
   useEffect(() => {
     if (!voice) return;
     let alive = true;
-    void loadMediaLimits().then((table) => { if (alive) setTranscribes(!!table?.transcription); });
+    void refreshMediaLimits().then((table) => { if (alive) setTranscribes(table ? !!table.transcription : null); });
     return () => { alive = false; };
   }, [voice]);
 
-  // Transcripts in flight, stopped when the day is left (the words stay one click away on the player).
-  const watching = useRef(new Set<AbortController>());
-  useEffect(() => {
-    const set = watching.current;
-    return () => { set.forEach((c) => c.abort()); set.clear(); };
-  }, [date]);
-
-  /** Wait for the server to read a recording, then write what it says under the player. */
-  const watchTranscript = useCallback((name: string) => {
-    const control = new AbortController();
-    watching.current.add(control);
-    const task = beginTask({ label: 'Writing out your voice note' });
-    void (async () => {
-      try {
-        for (let tries = 0; tries < 300 && !control.signal.aborted; tries++) {
-          await new Promise<void>((resolve) => {
-            const t = setTimeout(resolve, 3000);
-            control.signal.addEventListener('abort', () => { clearTimeout(t); resolve(); }, { once: true });
-          });
-          if (control.signal.aborted) return;
-          const res = await fetch(`/api/media/${encodeURIComponent(name)}/text`, { credentials: 'same-origin', signal: control.signal });
-          if (!res.ok) continue;
-          const { text } = (await res.json()) as { text?: string };
-          const editor = getLiveEditor();
-          if (text && editor) insertTranscript(editor, name, text);
-          return;
-        }
-      } catch { /* aborted, or the network went: the words stay on the player */ } finally {
-        task.end();
-        watching.current.delete(control);
-      }
-    })();
-  }, [getLiveEditor]);
-
-  /** Put a recording in the page; a WAV (made when the server can transcribe) is followed to its words. */
   const addRecording = useCallback(async (file: File) => {
-    if (!voice) return;
-    const before = extractMediaRefs(editorRef.current?.getMarkdown());
-    await voice.upload(file);
-    if (!file.name.toLowerCase().endsWith('.wav')) return;
-    const added = newRefs(before, editorRef.current?.getMarkdown()).find((n) => n.toLowerCase().endsWith('.wav'));
-    if (added) watchTranscript(added);
-  }, [voice, watchTranscript]);
+    await voice?.upload(file);
+  }, [voice]);
+
+  const addTranscript = useCallback((name: string, text: string) => {
+    const editor = getLiveEditor();
+    return editor ? insertTranscript(editor, name, text) : false;
+  }, [getLiveEditor]);
 
   // ── The panel beside the page ───────────────────────────────────────────────
   const carryOver = useCallback(async (): Promise<number> => {
@@ -587,6 +552,8 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
 
       {!locked && !history && !readOnly && <MediaDropZone editor={lexicalEditor} sheetRef={sheetRef} />}
 
+      {!locked && !history && <VoiceTranscripts editor={lexicalEditor} onAdd={readOnly ? undefined : addTranscript} />}
+
       {pickingTodo && (
         <TodoPicker
           onClose={() => { setPickingTodo(false); getLiveEditor()?.focus(); }}
@@ -597,7 +564,8 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
       {!locked && !history && <GhostCards noteId={`journal-${date}`} />}
 
       {voice && !locked && !history && !readOnly && (
-        <VoiceRecorder day={date} transcribe={transcribes} onFile={addRecording} onClose={() => { setVoice(null); getLiveEditor()?.focus(); }} />
+        <VoiceRecorder day={date} transcribe={transcribes === true} notWrittenOut={transcribes === false} canSetUp={isAdmin}
+          onFile={addRecording} onClose={() => { setVoice(null); getLiveEditor()?.focus(); }} />
       )}
 
       {!locked && !history && <PhotoStrip markdown={draft} root={() => lexicalEditor?.getRootElement() ?? null} />}

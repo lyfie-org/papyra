@@ -1,0 +1,6 @@
+.speech-progress {
+  flex: 1;
+  min-width: 0;
+  height: 6px;
+  accent-color: var(--accent);
+}

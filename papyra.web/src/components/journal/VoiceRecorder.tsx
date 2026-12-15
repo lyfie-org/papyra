@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Mic, Square, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { useT } from '../../i18n/store';
 import BusyButton from '../BusyButton';
 import { clock, MAX_VOICE_SECONDS, pickVoiceFormat, toWav, voiceFileName, type VoiceFormat } from '../../lib/journalVoice';
 import './VoiceRecorder.css';
@@ -9,6 +11,8 @@ interface Props {
   day: string;
   /** Hand over a WAV the server can transcribe, rather than the compact original. */
   transcribe: boolean;
+  notWrittenOut?: boolean;
+  canSetUp?: boolean;
   /** Upload the finished file and put it in the page. */
   onFile: (file: File) => Promise<void>;
   onClose: () => void;
@@ -29,7 +33,8 @@ function whyNot(error: unknown): string {
  * the recording in the day like any attached file. Nothing leaves the device until Stop;
  * Cancel (or Esc) throws the take away.
  */
-export default function VoiceRecorder({ day, transcribe, onFile, onClose }: Props) {
+export default function VoiceRecorder({ day, transcribe, notWrittenOut, canSetUp, onFile, onClose }: Props) {
+  const t = useT();
   const [phase, setPhase] = useState<Phase>('asking');
   const [seconds, setSeconds] = useState(0);
   const [message, setMessage] = useState('');
@@ -171,6 +176,12 @@ export default function VoiceRecorder({ day, transcribe, onFile, onClose }: Prop
           </button>
         )}
       </span>
+      {notWrittenOut && (
+        <p className="voice-recorder__note">
+          {t('speech.recorder.off')}
+          {canSetUp && <> <Link to="/settings?tab=journal&s=voice-notes">{t('speech.recorder.setUp')}</Link></>}
+        </p>
+      )}
     </div>
   );
 }

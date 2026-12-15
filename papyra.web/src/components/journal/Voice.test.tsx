@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import VoiceRecorder from './VoiceRecorder';
+import { MemoryRouter } from 'react-router-dom';
 import PhotoStrip from './PhotoStrip';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -29,6 +30,20 @@ beforeEach(() => {
 });
 
 describe('VoiceRecorder', () => {
+  it('says when recordings are not written out, with a way to set it up for those who can', () => {
+    const view = (canSetUp: boolean, notWrittenOut = true) => render(
+      <MemoryRouter><VoiceRecorder day="2026-10-24" transcribe={false} notWrittenOut={notWrittenOut} canSetUp={canSetUp} onFile={vi.fn()} onClose={vi.fn()} /></MemoryRouter>);
+    view(false);
+    expect(screen.getByText('Voice notes aren’t written out yet.')).toBeTruthy();
+    expect(screen.queryByRole('link')).toBeNull();
+    cleanup();
+    view(true);
+    expect(screen.getByRole('link', { name: 'Set it up' }).getAttribute('href')).toBe('/settings?tab=journal&s=voice-notes');
+    cleanup();
+    view(true, false);
+    expect(screen.queryByText('Voice notes aren’t written out yet.')).toBeNull();
+  });
+
   it('records, then hands the file over and closes', async () => {
     const onFile = vi.fn().mockResolvedValue(undefined);
     const onClose = vi.fn();

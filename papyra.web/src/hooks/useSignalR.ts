@@ -1,3 +1,5 @@
+import { mediaMetaStore } from '../lib/mediaMeta';
+import { MEDIA_TEXT_KEY } from '../lib/voiceText';
 import { useEffect, useState } from 'react';
 import { HubConnectionBuilder, HubConnectionState, type HubConnection } from '@microsoft/signalr';
 import { useQueryClient } from '@tanstack/react-query';
@@ -57,6 +59,11 @@ export function useSignalR(): ServerStatus {
     // Sync conflict copies appear/resolve out of band; refresh the grid banners.
     connection.on('NoteConflict', invalidateConflicts);
     connection.on('ConflictResolved', invalidateConflicts);
+    connection.on('MediaTextReady', (e: { name?: string }) => {
+      if (!e?.name) return;
+      void queryClient.invalidateQueries({ queryKey: [...MEDIA_TEXT_KEY, e.name] });
+      mediaMetaStore('/api/media').refresh(e.name);
+    });
     // Sharing is cross-user: another account shared, upgraded, revoked or
     // answered a request, or mentioned us. Refresh the surfaces that show it
     // (rail, Shared with me, inbox) in place rather than on the next reload.

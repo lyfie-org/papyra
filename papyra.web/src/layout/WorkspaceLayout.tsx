@@ -17,6 +17,7 @@ import { useRealLocation } from '../lib/realLocation';
 import { clearSessionData } from '../lib/session';
 import { AI_ENABLED } from '../lib/features';
 import { useSignalR } from '../hooks/useSignalR';
+import SpeechDownloadWatch from '../components/SpeechDownloadWatch';
 import SidebarImportProgress from '../components/SidebarImportProgress';
 import { useAuth } from '../hooks/useAuth';
 import { useSyncEngine } from '../hooks/useSync';
@@ -161,6 +162,7 @@ export default function WorkspaceLayout() {
 
   return (
     <div className={`workspace${collapsed && !phone ? ' workspace--collapsed' : ''}${phone ? ' workspace--phone' : ''}${drawerOpen ? ' workspace--drawer-open' : ''}`}>
+      <SpeechDownloadWatch />
       <header className="workspace__navbar">
         <div className="workspace__brand">
           <button

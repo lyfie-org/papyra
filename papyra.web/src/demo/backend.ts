@@ -280,6 +280,11 @@ const routes: Route[] = [
     return json({ id, created: true, images: 0 });
   }],
   ['POST', /^\/api\/keys\/pair$/, () => serverOnly('Connecting the web clipper')],
+  ['GET', /^\/api\/transcription$/, () => json({
+    state: 'off', model: null, active: null, done: 0, total: 0, error: null, managedByConfig: false, canManage: true,
+    models: [{ id: 'base.en', bytes: 147964211 }, { id: 'tiny.en', bytes: 77704715 }, { id: 'tiny', bytes: 77691713 }, { id: 'base', bytes: 147951465 }],
+  })],
+  ['POST', /^\/api\/transcription\/download$/, () => serverOnly('Downloading a speech model')],
   ['POST', /^\/api\/auth\/avatar$/, () => serverOnly('Uploading a picture')],
   ['GET', /^\/api\/auth\/totp$/, () => json({ enabled: true, authenticators: [{ id: 1, name: 'Phone', createdUtc: new Date().toISOString(), lastUsedUtc: null }] })],
   ['PUT', /^\/api\/auth\/totp\/login$/, () => serverOnly('Two-step sign-in')],

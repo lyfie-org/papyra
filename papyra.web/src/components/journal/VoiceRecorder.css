@@ -43,3 +43,10 @@
 @media (prefers-reduced-motion: reduce) {
   .is-recording .voice-recorder__icon { animation: none; }
 }
+.voice-recorder__note {
+  flex-basis: 100%;
+  margin: 0;
+  font: 400 var(--fs-xs)/1.4 var(--sans);
+  color: var(--text);
+}
+.voice-recorder__note a { color: var(--accent-text); }

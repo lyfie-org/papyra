@@ -10,6 +10,7 @@ import BusyButton from '../BusyButton';
 import LoadingBar from '../LoadingBar';
 import SettingRow, { SettingGroup } from '../SettingRow';
 import JournalTemplatesGroup from './JournalTemplatesGroup';
+import VoiceNotesSettings from './VoiceNotesSettings';
 import type { JournalPrefsPatch } from '../../types/journal';
 import { useT } from '../../i18n/store';
 
@@ -79,7 +80,7 @@ export default function JournalSettingsPanel() {
   );
 
   // Off: nothing else to set, so the tab is just the switch.
-  if (!settings.enabled) return <div className="settings__panel">{useIt}</div>;
+  if (!settings.enabled) return <div className="settings__panel">{useIt}<VoiceNotesSettings /></div>;
 
   return (
     <div className="settings__panel">
@@ -114,6 +115,8 @@ export default function JournalSettingsPanel() {
       </SettingGroup>
 
       <JournalTemplatesGroup />
+
+      <VoiceNotesSettings />
 
       <SettingGroup title="Reminder" id="journal-reminder">
         <Switch

@@ -38,6 +38,7 @@ import { Maximize2, Minimize2, Pin, RefreshCw } from 'lucide-react';
 import { useFocus } from '../hooks/useFocus';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useAlwaysShowEditorToolbar } from '../hooks/useEditorToolbar';
+import VoiceTranscripts from './VoiceTranscripts';
 import './NoteEditor.css';
 import { editedLabel, fullStamp, useMinuteTick, useTimeZone } from '../lib/timeZone';
 import LinkCards from './LinkCards';
@@ -1113,6 +1114,7 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
 
       {/* Outside the scroll area, so "Drop to attach" covers the whole sheet. */}
       {!isLocked && !history && <MediaDropZone editor={lexicalEditor} sheetRef={sheetRef} />}
+      {!isLocked && !history && <VoiceTranscripts editor={lexicalEditor} />}
 
       {/* Actions and save state sit under the note body, outside the scroll
           area, so a long note keeps them in reach at the bottom of the sheet.

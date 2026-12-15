@@ -33,6 +33,7 @@ export interface MediaMetaStore {
   subscribe(listener: () => void): () => void;
   /** Record metadata already in hand (an upload's response) — no request. */
   prime(name: string, meta: MediaMeta | null): void;
+  refresh(name: string): void;
 }
 
 interface Entry { meta: MediaMeta | null; at: number }
@@ -124,6 +125,9 @@ export function createMediaMetaStore(base: string, fetcher: Fetcher = (...a) => 
     prime(name, meta) {
       store(name, meta);
       emit();
+    },
+    refresh(name) {
+      if (cache.delete(name)) request(name);
     },
   };
 }
