@@ -6448,12 +6448,14 @@ app.MapGet("/api/search", (string? q, ClaimsPrincipal user, SearchIndexService s
     var uid = Uid(user);
     // Locked titles aren't in the index (it's on disk; they're encrypted there),
     // so they're matched here, against the vault in memory, and merged in.
-    var hits = search.Search(uid, q).ToDictionary(h => h.Id, StringComparer.Ordinal);
+    var hideJournal = IsApiKey(user) || !journalPrefs.IsEnabled(uid);
+    var hits = search.Search(uid, q, skip: hideJournal ? JournalPaths.IsJournalId : null)
+        .ToDictionary(h => h.Id, StringComparer.Ordinal);
     foreach (var t in search.MatchTitles(q, state.SnapshotAll(uid).Where(n => n.Secure && !n.Trashed)))
         hits[t.Id] = hits.TryGetValue(t.Id, out var h) ? h with { Score = h.Score + t.Score } : t;
     // A script on a key never finds the journal through the notes search; neither does
     // anyone who switched their journal off (the index itself is left as it is).
-    if (IsApiKey(user) || !journalPrefs.IsEnabled(uid))
+    if (hideJournal)
         foreach (var hitId in hits.Keys.ToList())
             if (JournalPaths.IsJournalId(hitId)) hits.Remove(hitId);
     var results = hits.Values.OrderByDescending(h => h.Score).Select(hit =>
