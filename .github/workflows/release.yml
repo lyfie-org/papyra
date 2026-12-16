@@ -73,6 +73,7 @@ jobs:
           platforms: linux/amd64
           load: true
           tags: papyra:smoketest
+          no-cache-filters: runtime
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -214,6 +215,7 @@ jobs:
           tags: |
             ${{ env.IMAGE }}:${{ steps.ver.outputs.tag }}
             ${{ env.IMAGE }}:latest
+          no-cache-filters: runtime
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
