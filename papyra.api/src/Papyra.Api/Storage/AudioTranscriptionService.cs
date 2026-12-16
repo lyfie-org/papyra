@@ -136,7 +136,7 @@ public sealed class AudioTranscriptionService : IMediaJobHandler, IDisposable
         {
             var factory = Factory() ?? throw new InvalidOperationException("Whisper model unavailable.");
             await using var audio = OpenAsWav(mediaPath);
-            using var processor = factory.CreateBuilder().Build();
+            using var processor = factory.CreateBuilder().WithLanguage("auto").Build();
             var sb = new StringBuilder();
             await foreach (var segment in processor.ProcessAsync(audio, ct))
                 sb.Append(segment.Text);

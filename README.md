@@ -217,7 +217,7 @@ files instead of choking on them.
 | **PDF export** | `SkiaSharp` (the journal book) |
 | **Docs** | OpenAPI + `Scalar.AspNetCore` |
 
-Local AI features (Whisper transcription, Tesseract OCR, Ollama embeddings and chat) are built but switched off. Their routes return 404 and stay out of OpenAPI until `PAPYRA_AI_ENABLED` is set.
+Voice notes are written out by whisper.cpp on your server (or an external service you choose), once an administrator sets it up. OCR of pictures with Tesseract is off until you point it at its data. The assistant (Ollama embeddings and chat) is built but switched off: its routes return 404 and stay out of OpenAPI until `PAPYRA_AI_ENABLED` is set.
 
 #### Frontend (`/papyra.web`)
 
@@ -259,6 +259,7 @@ data/
     ├── papyra.db            # SQLite: accounts, sharing, settings — NOT disposable
     ├── lucene-index/        # full-text index — rebuildable
     ├── media-jobs.json      # OCR / transcription work still to do (or given up on)
+    ├── models/              # the downloaded speech model — can be downloaded again
     └── keys/                # Data Protection key ring — NOT disposable
 ```
 
@@ -301,7 +302,7 @@ extras, all off unless configured:
 | Setting | Turns on |
 |---|---|
 | `Ocr:TessDataPath` | the words in pictures become searchable (Tesseract `eng.traineddata`) |
-| `Whisper:ModelPath` | WAV recordings are transcribed into their note (a Whisper model) |
+| `Whisper:ModelPath` | recordings are written out with a Whisper model you supply (or download one in *Administration → Voice notes*) |
 | `Media:HeifConvert` | thumbnails for iPhone HEIC photos via libheif's `heif-convert` (most browsers already send JPEG) |
 
 Text read out of attachments is kept beside them (`.papyra/media/*.ocr.txt`,

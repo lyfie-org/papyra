@@ -62,10 +62,21 @@ Drop, paste or pick pictures as you would in a note. A day with two or more pict
 shows a strip of small thumbnails under the page; choosing one scrolls to it.
 
 **Voice note** records in the browser (it asks for the microphone once) and puts the
-recording in the page like any attachment. If your Papyra has a speech model set up
-(`Whisper:ModelPath`), the recording is sent as a 16 kHz WAV and, a little later, the
-words appear under the player as an italic line. Without one, you simply keep the
-recording. A single recording stops at ten minutes.
+recording in the page like any attachment. A single recording stops at ten minutes.
+
+When your server has [voice notes set up](/docs/configuration/#voice-notes), what you said
+is written out too. A small label under the player says where it stands:
+
+- **Transcribing…**: it is being worked on. You can close the page.
+- **Transcript**: read the words, **Copy** them, or **Add to the day**.
+- **Write out**: ask for the words of this recording.
+- **Couldn't transcribe**, with **Try again**.
+- **Monthly limit reached**: the recording is kept.
+
+Words go into the day only when you add them, unless you turn on **Add the words to my
+journal day automatically** under *Settings → Journal → Voice notes*. A
+[voice message sent to your bot](/docs/capture-bot/#voice-messages) is the exception: its
+words are added under it. Without voice notes set up, you simply keep the recording.
 
 ## Locking a day
 
