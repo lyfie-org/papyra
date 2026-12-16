@@ -179,7 +179,7 @@ export default function VoiceRecorder({ day, transcribe, notWrittenOut, canSetUp
       {notWrittenOut && (
         <p className="voice-recorder__note">
           {t('speech.recorder.off')}
-          {canSetUp && <> <Link to="/settings?tab=journal&s=voice-notes">{t('speech.recorder.setUp')}</Link></>}
+          {canSetUp && <> <Link to="/settings?tab=voice">{t('speech.recorder.setUp')}</Link></>}
         </p>
       )}
     </div>

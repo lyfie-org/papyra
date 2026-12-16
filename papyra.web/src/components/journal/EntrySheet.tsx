@@ -115,7 +115,8 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
   const [pickingTodo, setPickingTodo] = useState(false);
   // A voice note being made: how to put the finished file in the page, given by whatever started it.
   const [voice, setVoice] = useState<{ upload: (file: File) => Promise<void> } | null>(null);
-  const [transcribes, setTranscribes] = useState<boolean | null>(null);
+  const [transcribes, setTranscribes] = useState(false);
+  const [notWrittenOut, setNotWrittenOut] = useState(false);
   const [unlocked, setUnlocked] = useState(false);
   const locked = !!entry?.locked && !unlocked;
   const readOnly = !!entry && (entry.future || entry.trashed);
@@ -338,7 +339,11 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
   useEffect(() => {
     if (!voice) return;
     let alive = true;
-    void refreshMediaLimits().then((table) => { if (alive) setTranscribes(table ? !!table.transcription : null); });
+    void refreshMediaLimits().then((table) => {
+      if (!alive) return;
+      setTranscribes(!!table?.transcription);
+      setNotWrittenOut(!!table && !(table.writesOut ?? table.transcription));
+    });
     return () => { alive = false; };
   }, [voice]);
 
@@ -564,7 +569,7 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
       {!locked && !history && <GhostCards noteId={`journal-${date}`} />}
 
       {voice && !locked && !history && !readOnly && (
-        <VoiceRecorder day={date} transcribe={transcribes === true} notWrittenOut={transcribes === false} canSetUp={isAdmin}
+        <VoiceRecorder day={date} transcribe={transcribes} notWrittenOut={notWrittenOut} canSetUp={isAdmin}
           onFile={addRecording} onClose={() => { setVoice(null); getLiveEditor()?.focus(); }} />
       )}
 

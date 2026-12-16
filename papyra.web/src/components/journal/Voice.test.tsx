@@ -38,7 +38,7 @@ describe('VoiceRecorder', () => {
     expect(screen.queryByRole('link')).toBeNull();
     cleanup();
     view(true);
-    expect(screen.getByRole('link', { name: 'Set it up' }).getAttribute('href')).toBe('/settings?tab=journal&s=voice-notes');
+    expect(screen.getByRole('link', { name: 'Set it up' }).getAttribute('href')).toBe('/settings?tab=voice');
     cleanup();
     view(true, false);
     expect(screen.queryByText('Voice notes aren’t written out yet.')).toBeNull();

@@ -464,13 +464,13 @@ public sealed class SpeechModelTests : IAsyncLifetime
         Assert.False(jobs.IsPending(app.Uid, locked, MediaTextStore.Transcript));
         Assert.False(jobs.HasFailed(app.Uid, locked, MediaTextStore.Transcript));
 
-        Assert.Equal(HttpStatusCode.Accepted, (await app.Client.PostAsync($"/api/media/{open}/text/retry", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, (await app.Client.PostAsync($"/api/media/{open}/text/transcribe", null)).StatusCode);
         Assert.Contains(await TextState(app.Client, open), new[] { "pending", "failed" });
         await Until(() => jobs.HasFailed(app.Uid, open, MediaTextStore.Transcript), "the second go");
 
         Assert.Equal(HttpStatusCode.NoContent, (await app.Client.DeleteAsync("/api/transcription")).StatusCode);
         Assert.Equal((false, true), await Limits());
-        Assert.Equal(HttpStatusCode.Conflict, (await app.Client.PostAsync($"/api/media/{open}/text/retry", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await app.Client.PostAsync($"/api/media/{open}/text/transcribe", null)).StatusCode);
     });
 
     [Fact]

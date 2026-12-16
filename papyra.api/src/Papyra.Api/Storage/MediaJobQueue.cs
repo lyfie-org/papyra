@@ -11,6 +11,11 @@ namespace Papyra.Api.Storage;
 /// recording). Implementations do the extraction only; <see cref="MediaJobQueue"/>
 /// decides when, stores the result and re-indexes the notes that show the file.
 /// </summary>
+public sealed class MediaJobRefused(string code) : Exception(code)
+{
+    public string Code { get; } = code;
+}
+
 public interface IMediaJobHandler
 {
     /// <summary><see cref="MediaTextStore.Ocr"/> or <see cref="MediaTextStore.Transcript"/>.</summary>
@@ -20,6 +25,10 @@ public interface IMediaJobHandler
     bool Enabled { get; }
 
     bool ReadsLockedMedia => true;
+
+    bool Takes(string uid, string name, bool asked) => Accepts(name);
+
+    Task<string> ExtractAsync(string uid, string mediaPath, CancellationToken ct) => ExtractAsync(mediaPath, ct);
 
     /// <summary>Whether this file (by its stored name) is something it can read.</summary>
     bool Accepts(string fileName);
@@ -89,7 +98,7 @@ public sealed class MediaJobQueue : BackgroundService
         Load();
     }
 
-    public sealed record Job(string UserId, string Name, string Kind, int Attempts = 0, string? LastError = null);
+    public sealed record Job(string UserId, string Name, string Kind, int Attempts = 0, string? LastError = null, bool Asked = false);
 
     private static string Key(string uid, string name, string kind) => $"{uid}|{kind}|{name.ToLowerInvariant()}";
 
@@ -103,16 +112,23 @@ public sealed class MediaJobQueue : BackgroundService
 
     public bool HasFailed(string uid, string name, string kind) => _failed.ContainsKey(Key(uid, name, kind));
 
-    public bool Retry(string uid, string name, string kind)
+    public string? Failure(string uid, string name, string kind) =>
+        _failed.TryGetValue(Key(uid, name, kind), out var job) ? job.LastError : null;
+
+    public bool Ask(string uid, string name, string kind)
     {
-        if (!_handlers.Any(h => h.Kind == kind && h.Enabled && h.Accepts(name))) return false;
-        if (!_failed.TryRemove(Key(uid, name, kind), out _)) return false;
+        if (!_handlers.Any(h => h.Kind == kind && h.Enabled && h.Takes(uid, name, true))) return false;
+        var key = Key(uid, name, kind);
+        if (_texts.Has(uid, name, kind) || _pending.ContainsKey(key)) return false;
+        _failed.TryRemove(key, out _);
+        EnsureWatching(uid);
+        var job = new Job(uid, name, kind, Asked: true);
+        if (!_pending.TryAdd(key, job)) return false;
         Persist();
-        Enqueue(uid, name);
+        _channel.Writer.TryWrite(job);
         return true;
     }
 
-    /// <summary>Queue text jobs for the attachments <paramref name="body"/> references that <paramref name="prior"/> didn't.</summary>
     public void EnqueueNewRefs(string uid, string? prior, string? body)
     {
         if (!_handlers.Any(h => h.Enabled) || string.IsNullOrEmpty(body)) return;
@@ -127,7 +143,7 @@ public sealed class MediaJobQueue : BackgroundService
         EnsureWatching(uid);
         foreach (var handler in _handlers)
         {
-            if (!handler.Enabled || !handler.Accepts(name)) continue;
+            if (!handler.Enabled || !handler.Takes(uid, name, false)) continue;
             var key = Key(uid, name, handler.Kind);
             if (_pending.ContainsKey(key) || _failed.ContainsKey(key) || _texts.Has(uid, name, handler.Kind)) continue;
             var job = new Job(uid, name, handler.Kind);
@@ -184,7 +200,8 @@ public sealed class MediaJobQueue : BackgroundService
         var handler = _handlers.FirstOrDefault(h => h.Kind == job.Kind && h.Enabled);
         var path = Path.Combine(PapyraPaths.UserMediaDir(_config, _contentRoot, job.UserId), job.Name);
         // Gone, or no longer part of any note: nothing to do (a later reference re-queues it).
-        if (handler is null || !File.Exists(path) || !IsReferenced(job.UserId, job.Name)
+        if (handler is null || !File.Exists(path) || !handler.Takes(job.UserId, job.Name, job.Asked)
+            || !IsReferenced(job.UserId, job.Name)
             || (!handler.ReadsLockedMedia && !IsOpenlyReferenced(job.UserId, job.Name)))
         {
             Done(key);
@@ -195,7 +212,16 @@ public sealed class MediaJobQueue : BackgroundService
         string text;
         try
         {
-            text = (await handler.ExtractAsync(path, ct)).Trim();
+            text = (await handler.ExtractAsync(job.UserId, path, ct)).Trim();
+        }
+        catch (MediaJobRefused ex)
+        {
+            _pending.TryRemove(key, out _);
+            _failed[key] = job with { Attempts = job.Attempts + 1, LastError = ex.Code };
+            Persist();
+            _logger.LogInformation("Not reading {Kind} text from {Name}: {Code}", job.Kind, job.Name, ex.Code);
+            await AnnounceAsync(job.UserId, job.Name, ct);
+            return;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {

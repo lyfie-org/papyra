@@ -47,17 +47,18 @@ beforeEach(() => {
     const name = decodeURIComponent(url.split('/')[3]);
     if (url.endsWith('/meta')) return json({ text: states[name] ?? null });
     if (url.endsWith('/text')) return json({ kind: 'transcript', text: 'ask not what your country can do for you' });
-    if (url.endsWith('/retry')) { states[name] = 'pending'; return new Response(null, { status: 202 }); }
+    if (url.endsWith('/transcribe')) { states[name] = 'pending'; return new Response(null, { status: 202 }); }
     return json({}, 404);
   }));
 });
 afterEach(() => { cleanup(); root.remove(); vi.unstubAllGlobals(); });
 
 describe('ownRecording', () => {
-  it('takes only your own .wav recordings', () => {
+  it('takes only your own recordings', () => {
     expect(ownRecording('/api/media/voice%20note.wav?v=2')).toBe('voice note.wav');
     expect(ownRecording('https://x.test/papyra/api/media/a.WAV')).toBe('a.WAV');
-    expect(ownRecording('/api/media/a.weba')).toBeNull();
+    expect(ownRecording('/api/media/a.weba')).toBe('a.weba');
+    expect(ownRecording('/api/media/a.mp4')).toBeNull();
     expect(ownRecording('/api/shared/tok/media/a.wav')).toBeNull();
     expect(ownRecording('/api/shares/incoming/3/media/a.wav')).toBeNull();
     expect(ownRecording(null)).toBeNull();
@@ -130,12 +131,24 @@ describe('VoiceTranscripts', () => {
     expect(await screen.findByText('Couldn’t transcribe')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Transcribing…')).toBeTruthy();
-    expect(calls.some(c => c.method === 'POST' && c.url === '/api/media/b.wav/text/retry')).toBe(true);
+    expect(calls.some(c => c.method === 'POST' && c.url === '/api/media/b.wav/text/transcribe')).toBe(true);
+  });
+
+  it('offers to write out an older recording, and says when the month’s minutes are used up', async () => {
+    card('/api/media/old.weba');
+    card('/api/media/big.wav');
+    states['old.weba'] = 'available';
+    states['big.wav'] = 'limit';
+    mount();
+    expect(await screen.findByText('Monthly limit reached')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Write out' }));
+    expect(await screen.findByText('Transcribing…')).toBeTruthy();
+    expect(calls.some(c => c.method === 'POST' && c.url === '/api/media/old.weba/text/transcribe')).toBe(true);
   });
 
   it('looks again a few times for a new recording, then stops; leaves other audio alone', async () => {
     card('/api/media/new.wav');
-    card('/api/media/song.weba');
+    card('/api/media/clip.mp4');
     card('/api/shared/tok/media/c.wav');
     mount();
     await waitFor(() => expect(calls.length).toBeGreaterThanOrEqual(6));

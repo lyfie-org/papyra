@@ -153,6 +153,7 @@ didn't choose. What the update check asks is on [its own page](/docs/update-chec
 | Link cards and saved articles | The sites a note links to | A page request from your server; only public addresses | Happens when a note holds a link |
 | Clips | The clipped page, or the sites its pictures are on | A page or picture request, only when a clip asks your server to read the page or save its images; only public addresses | Each person, when clipping |
 | Speech model | `huggingface.co` and the download server it points to, or your own mirror | A request for the model file, when an administrator asks for it. Nothing about you or your notes; transcription itself runs on your server | An administrator |
+| External transcription | The service an administrator set in *Administration → Voice notes* | The audio of recordings, only for people who agreed to that service by name. Recordings in locked notes never | An administrator, then each person |
 | Single sign-on | The identity provider in *Administration → Single sign-on* | The sign-in exchange | An administrator |
 
 What you send to ntfy, Discord or Telegram travels through the service you chose, which sees it. That is why

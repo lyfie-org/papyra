@@ -62,7 +62,7 @@ public sealed class SpeechProbe(ILogger<SpeechProbe> logger) : ISpeechProbe
         }
     }
 
-    private static MemoryStream Silence(int seconds)
+    internal static MemoryStream Silence(int seconds)
     {
         const int rate = 16000;
         var data = rate * seconds * 2;

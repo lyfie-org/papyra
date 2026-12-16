@@ -59,10 +59,11 @@ public static class MediaEndpoints
         // 600 MB. A literal segment: it outranks `/api/media/{filename}`.
         // `transcription`: a recording of the .wav kind gets its words read out, so a page that
         // records (the journal) knows whether to hand over a WAV.
-        app.MapGet("/api/media/limits", (HttpResponse response, AudioTranscriptionService transcription) =>
+        app.MapGet("/api/media/limits", (HttpContext http, AudioTranscriptionService transcription) =>
         {
-            response.Headers.CacheControl = "no-cache";
-            return Results.Ok(MediaLimits.Describe(transcription.Enabled));
+            http.Response.Headers.CacheControl = "no-cache";
+            var uid = Uid(http.User);
+            return Results.Ok(MediaLimits.Describe(transcription.NeedsWav(uid), transcription.WritesOut(uid)));
         }).RequireAuthorization();
 
         app.MapMethods("/api/media/{filename}", GetOrHead, (string filename, HttpContext http, MediaReferences refs,
@@ -93,20 +94,20 @@ public static class MediaEndpoints
         }).RequireAuthorization();
 
         app.MapGet("/api/media/{filename}/meta", (string filename, HttpContext http, MediaReferences refs,
-            MediaMetaStore store, MediaTextStore texts, MediaJobQueue jobs, UnlockTokenStore unlock, IConfiguration config,
-            IHostEnvironment env, ILoggerFactory lf) =>
+            MediaMetaStore store, MediaTextStore texts, MediaJobQueue jobs, AudioTranscriptionService speech, UnlockTokenStore unlock,
+            IConfiguration config, IHostEnvironment env, ILoggerFactory lf) =>
         {
             var own = ResolveOwn(http, filename, refs, unlock, config, env, lf);
             if (own.Error is not null) return own.Error;
             var uid = Uid(http.User);
             var meta = store.Get(uid, own.Path!);
-            return meta is null ? Results.NotFound() : Results.Ok(Client(meta, TextState(texts, jobs, uid, meta.Name)));
+            return meta is null ? Results.NotFound() : Results.Ok(Client(meta, TextState(texts, jobs, speech, uid, meta.Name)));
         }).RequireAuthorization();
 
         // Batch: the editor asks for every embed's shape at once, before any loads.
         app.MapPost("/api/media/meta", (MediaMetaBatch body, HttpContext http, MediaReferences refs,
-            MediaMetaStore store, MediaTextStore texts, MediaJobQueue jobs, UnlockTokenStore unlock, IConfiguration config,
-            IHostEnvironment env, ILoggerFactory lf) =>
+            MediaMetaStore store, MediaTextStore texts, MediaJobQueue jobs, AudioTranscriptionService speech, UnlockTokenStore unlock,
+            IConfiguration config, IHostEnvironment env, ILoggerFactory lf) =>
         {
             var names = Distinct(body.Names);
             if (names is null) return TooMany();
@@ -116,7 +117,7 @@ public static class MediaEndpoints
             {
                 var own = ResolveOwn(http, name, refs, unlock, config, env, lf);
                 result[name] = own.Error is null && store.Get(uid, own.Path!) is { } meta
-                    ? Client(meta, TextState(texts, jobs, uid, meta.Name))
+                    ? Client(meta, TextState(texts, jobs, speech, uid, meta.Name))
                     : null;
             }
             return Results.Ok(result);
@@ -139,14 +140,14 @@ public static class MediaEndpoints
             return string.IsNullOrWhiteSpace(text) ? Results.NotFound() : Results.Ok(new { kind, text });
         }).RequireAuthorization();
 
-        app.MapPost("/api/media/{filename}/text/retry", (string filename, HttpContext http, MediaReferences refs,
+        app.MapPost("/api/media/{filename}/text/transcribe", (string filename, HttpContext http, MediaReferences refs,
             MediaJobQueue jobs, UnlockTokenStore unlock, IConfiguration config, IHostEnvironment env, ILoggerFactory lf) =>
         {
             var own = ResolveOwn(http, filename, refs, unlock, config, env, lf);
             if (own.Error is not null) return own.Error;
-            return jobs.Retry(Uid(http.User), Path.GetFileName(own.Path!), MediaTextStore.Transcript)
+            return jobs.Ask(Uid(http.User), Path.GetFileName(own.Path!), MediaTextStore.Transcript)
                 ? Results.Accepted()
-                : Results.Conflict(new { error = "There is nothing to try again." });
+                : Results.Conflict(new { error = "This recording can't be written out right now." });
         }).RequireAuthorization();
 
         // ── Share link (anonymous; the token is the authorisation) ──
@@ -530,11 +531,14 @@ public static class MediaEndpoints
         return null;
     }
 
-    private static string? TextState(MediaTextStore texts, MediaJobQueue jobs, string uid, string name)
+    private static string? TextState(
+        MediaTextStore texts, MediaJobQueue jobs, AudioTranscriptionService speech, string uid, string name)
     {
         if (TextKind(texts, uid, name) is { } kind) return kind;
         if (jobs.IsPending(uid, name, MediaTextStore.Transcript)) return "pending";
-        return jobs.HasFailed(uid, name, MediaTextStore.Transcript) ? "failed" : null;
+        if (jobs.HasFailed(uid, name, MediaTextStore.Transcript))
+            return jobs.Failure(uid, name, MediaTextStore.Transcript) == Storage.Speech.SpeechRefusals.Limit ? "limit" : "failed";
+        return speech.Takes(uid, name, asked: true) ? "available" : null;
     }
 
     private static object Client(MediaMeta m, string? text = null) => new

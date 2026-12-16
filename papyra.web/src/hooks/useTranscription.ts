@@ -4,7 +4,13 @@ import { send } from './useChannels';
 
 export type SpeechError = 'network' | 'refused' | 'checksum' | 'disk_space' | 'load_failed' | 'missing_file';
 
+export type SpeechEngine = 'off' | 'local' | 'external';
+
 export interface Transcription {
+  engine: SpeechEngine;
+  host: string | null;
+  mine: { writeOut: boolean; addAutomatically: boolean };
+  usage: { usedMinutes: number; capMinutes: number } | null;
   state: 'off' | 'checking' | 'downloading' | 'ready' | 'error';
   model: string | null;
   active: string | null;
@@ -49,3 +55,49 @@ export const useCancelSpeechDownload = () =>
 
 export const useRemoveSpeechModel = () =>
   useSpeechAction(() => send<null>('DELETE', '/api/transcription'));
+
+export interface SpeechAdmin {
+  engine: SpeechEngine;
+  url: string;
+  hasKey: boolean;
+  model: string;
+  metered: boolean;
+  capMinutes: number;
+}
+
+export interface SpeechAdminWrite {
+  engine?: SpeechEngine;
+  url?: string;
+  key?: string;
+  model?: string;
+  metered?: boolean;
+  capMinutes?: number;
+  allowHost?: boolean;
+}
+
+export const SPEECH_ADMIN_KEY = ['transcription-admin'] as const;
+
+export function useSpeechAdmin() {
+  return useQuery({ queryKey: SPEECH_ADMIN_KEY, queryFn: () => send<SpeechAdmin>('GET', '/api/admin/transcription') });
+}
+
+export function useSaveSpeechAdmin() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: SpeechAdminWrite) => send<null>('PUT', '/api/admin/transcription', body),
+    onSuccess: () => {
+      void refreshMediaLimits();
+      return Promise.all([qc.invalidateQueries({ queryKey: SPEECH_ADMIN_KEY }), qc.invalidateQueries({ queryKey: TRANSCRIPTION_KEY })]);
+    },
+  });
+}
+
+export function useTestSpeechAdmin() {
+  return useMutation({
+    mutationFn: (body: SpeechAdminWrite) => send<{ ok: boolean; code?: string }>('POST', '/api/admin/transcription/test', body),
+  });
+}
+
+export const useSaveMySpeech = () => useSpeechAction(
+  (body: { writeOut?: boolean; addAutomatically?: boolean; host?: string }) => send<null>('PUT', '/api/transcription/me', body));
+

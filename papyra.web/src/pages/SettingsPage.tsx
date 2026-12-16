@@ -6,7 +6,7 @@ import {
   Sun, Moon, Monitor, Upload, Download, KeyRound, Scissors, Copy, Trash2, Lock, ShieldAlert,
   Fingerprint, CheckCircle2, GitBranch, AlertTriangle, Bell, Mail, KeySquare, Send, UserPlus,
   Sparkles, Play, Cog, LockOpen, Eye, LogOut, X, Users, ScrollText, Repeat, Clock, Hand, BookOpen, FileText,
-  DatabaseBackup, BellRing,
+  DatabaseBackup, BellRing, Mic,
 } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { useDismiss } from '../hooks/useDismiss';
@@ -16,6 +16,7 @@ import {
   useSendTestEmail, useInviteUser,
 } from '../hooks/useInstanceConfig';
 import ChannelCards from '../components/ChannelCards';
+import VoiceAdminPanel from '../components/VoiceAdminPanel';
 import ChannelsAdminPanel from '../components/ChannelsAdminPanel';
 import NotificationSettings from '../components/NotificationSettings';
 import UsersPanel from './ManageUsersPage';
@@ -102,6 +103,7 @@ const NAV: { id: Tab; label: MessageKey; icon: typeof UserIcon }[] = [
   { id: 'sso', label: 'settings.nav.sso', icon: KeySquare },
   { id: 'email', label: 'settings.nav.email', icon: Mail },
   { id: 'channels', label: 'settings.nav.channels', icon: BellRing },
+  { id: 'voice', label: 'settings.nav.voice', icon: Mic },
   { id: 'instance', label: 'settings.nav.instance', icon: DatabaseBackup },
   { id: 'ai', label: 'settings.nav.ai', icon: Sparkles },
   { id: 'jobs', label: 'settings.nav.jobs', icon: Cog },
@@ -222,6 +224,7 @@ export default function SettingsPage() {
           {tab === 'sso' && isAdmin && <SsoTab />}
           {tab === 'email' && isAdmin && <EmailTab />}
           {tab === 'channels' && isAdmin && <ChannelsAdminPanel />}
+          {tab === 'voice' && isAdmin && <VoiceAdminPanel />}
           {tab === 'instance' && isAdmin && <InstanceBackupPanel />}
           {tab === 'ai' && isAdmin && AI_ENABLED && <AiTab />}
           {tab === 'jobs' && isAdmin && <JobsTab />}

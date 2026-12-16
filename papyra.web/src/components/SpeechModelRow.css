@@ -1,0 +1,9 @@
+.speech-engines { padding: var(--space-3) var(--space-4); }
+.speech-engines legend { float: left; width: 100%; }
+.speech-engines label { clear: both; }
+.speech-progress {
+  flex: 1;
+  min-width: 0;
+  height: 6px;
+  accent-color: var(--accent);
+}

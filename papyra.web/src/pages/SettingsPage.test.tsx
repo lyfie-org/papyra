@@ -95,7 +95,7 @@ describe('Settings areas', () => {
     expect(tab('Administration').getAttribute('aria-selected')).toBe('true');
     expect(screen.getByText('Changes here apply to everyone on this server.')).toBeTruthy();
     expect(railNames('Administration')).toEqual([
-      'Users', 'Single sign-on', 'Email', 'Notifications', 'Server backup', 'Jobs', 'Logs',
+      'Users', 'Single sign-on', 'Email', 'Notifications', 'Voice notes', 'Server backup', 'Jobs', 'Logs',
     ]);
     expect(screen.getByText('panel:users')).toBeTruthy();                 // landed on its first page
     expect(where()).toBe('/settings?tab=users');

@@ -75,7 +75,8 @@ function Chip({ name, onAdd }: { name: string; onAdd?: Add }) {
     retry: false,
     refetchInterval: (query) => {
       if (query.state.data === 'pending') return textPolling.pendingMs;
-      return query.state.data === null && query.state.dataUpdateCount < 6 ? textPolling.newMs : false;
+      const waiting = query.state.data === null || query.state.data === 'available';
+      return waiting && query.state.dataUpdateCount < 6 ? textPolling.newMs : false;
     },
   });
   const close = useCallback(() => {
@@ -90,18 +91,28 @@ function Chip({ name, onAdd }: { name: string; onAdd?: Add }) {
       </span>
     );
   }
+  const ask = async () => {
+    await send('POST', `/api/media/${encodeURIComponent(name)}/text/transcribe`).catch(() => undefined);
+    await qc.invalidateQueries({ queryKey: [...MEDIA_TEXT_KEY, name] });
+  };
   if (state === 'failed') {
     return (
       <span className="voice-chip voice-chip--failed">
         {t('speech.chip.failed')}
-        <BusyButton type="button" className="voice-chip__button" busyLabel={t('speech.starting')}
-          onClick={async () => {
-            await send('POST', `/api/media/${encodeURIComponent(name)}/text/retry`).catch(() => undefined);
-            await qc.invalidateQueries({ queryKey: [...MEDIA_TEXT_KEY, name] });
-          }}>
+        <BusyButton type="button" className="voice-chip__button" busyLabel={t('speech.starting')} onClick={ask}>
           {t('speech.chip.retry')}
         </BusyButton>
       </span>
+    );
+  }
+  if (state === 'limit') {
+    return <span className="voice-chip voice-chip--failed">{t('speech.chip.limit')}</span>;
+  }
+  if (state === 'available') {
+    return (
+      <BusyButton type="button" className="voice-chip__button" busyLabel={t('speech.starting')} onClick={ask}>
+        <FileText size={14} aria-hidden="true" /> {t('speech.chip.writeOut')}
+      </BusyButton>
     );
   }
   if (state !== 'transcript') return null;

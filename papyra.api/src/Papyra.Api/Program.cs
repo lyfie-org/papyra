@@ -227,6 +227,10 @@ builder.Services.AddSingleton<NoteBodyWriter>();
 // queue fed by note saves, a boot scan and per-user media watchers.
 builder.Services.AddSingleton<OcrProcessorService>();
 builder.Services.AddSingleton<ISpeechProbe, SpeechProbe>();
+builder.Services.AddSingleton<SpeechSettings>();
+builder.Services.AddSingleton<SpeechPrefsStore>();
+builder.Services.AddSingleton<SpeechUsageStore>();
+builder.Services.AddSingleton<ExternalTranscriber>();
 builder.Services.AddSingleton<SpeechModelService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<SpeechModelService>());
 builder.Services.AddSingleton<AudioTranscriptionService>();
