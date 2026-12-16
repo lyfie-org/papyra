@@ -20,6 +20,7 @@ const HELP: [MessageKey, MessageKey][] = [
   ['capture.help.todaySay', 'capture.help.todayDoes'],
   ['capture.help.linkSay', 'capture.help.linkDoes'],
   ['capture.help.photoSay', 'capture.help.photoDoes'],
+  ['capture.help.voiceSay', 'capture.help.voiceDoes'],
 ];
 
 export default function CaptureSection({ channel }: { channel: ChatChannel }) {

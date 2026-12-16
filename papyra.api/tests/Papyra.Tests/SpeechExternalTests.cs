@@ -171,7 +171,7 @@ public sealed class SpeechExternalTests : IAsyncLifetime
         await Becomes(app, fresh, "transcript");
         var call = Assert.Single(_calls);
         Assert.Equal(("/v1/audio/transcriptions", $"Bearer {Key}", "whisper-1", "json", fresh), (call.Path, call.Auth, call.Model, call.Format, call.File));
-        Assert.Contains($"> [Transcription]: {Words}", await Body(app, "after"));
+        await Until(async () => (await Body(app, "after")).Contains($"> [Transcription]: {Words}"), "the words in the note");
 
         Assert.Equal(HttpStatusCode.Accepted, (await app.Client.PostAsync($"/api/media/{old}/text/transcribe", null)).StatusCode);
         await Becomes(app, old, "transcript");

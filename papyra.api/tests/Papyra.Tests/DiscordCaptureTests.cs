@@ -74,7 +74,8 @@ public sealed class DiscordCaptureTests : IAsyncLifetime
         {
             _downloads.Enqueue(path);
             await ctx.Response.Body.WriteAsync(path.EndsWith(".txt", StringComparison.Ordinal)
-                ? Encoding.UTF8.GetBytes("a very long message") : Png);
+                ? Encoding.UTF8.GetBytes("a very long message")
+                : path.EndsWith(".ogg", StringComparison.Ordinal) ? AudioSamples.Tone : Png);
             return;
         }
         if (path == "/api/gateway/bot")
@@ -297,7 +298,8 @@ public sealed class DiscordCaptureTests : IAsyncLifetime
         Assert.Equal(CaptureCopy.Unsupported, Content(await Reply(3)));
 
         Dm("", [File("voice-message.ogg", "audio/ogg")], flags: 8192);
-        Assert.Equal(CaptureCopy.Unsupported, Content(await Reply(4)));
+        Assert.Equal(CaptureCopy.VoiceInbox, Content(await Reply(4)));
+        Assert.Contains("![[chat-voice-", await Inbox(app));
 
         Dm("with a report", [File("report.pdf", "application/pdf")]);
         Assert.Equal(CaptureCopy.InboxAdded, Content(await Reply(5)));
@@ -306,7 +308,7 @@ public sealed class DiscordCaptureTests : IAsyncLifetime
 
         Dm("");
         Assert.Equal(CaptureCopy.Unsupported, Content(await Reply(7)));
-        Assert.Equal(["/files/gate.png", "/files/message.txt"], _downloads);
+        Assert.Equal(["/files/gate.png", "/files/message.txt", "/files/voice-message.ogg"], _downloads);
     });
 
     [Fact]

@@ -8,7 +8,8 @@ namespace Papyra.Api.Storage.Channels;
 /// <summary>A message the bot received (only private chats matter to Papyra).</summary>
 public sealed record TelegramUpdate(
     long UpdateId, long? ChatId, string? ChatType, string? Text, string? Username, string? FirstName,
-    TelegramImage? Image = null, string? Caption = null, bool Other = false, TelegramCallback? Callback = null);
+    TelegramImage? Image = null, string? Caption = null, bool Other = false, TelegramCallback? Callback = null,
+    string? Voice = null);
 
 public sealed record TelegramImage(string FileId, string? Name);
 
@@ -209,10 +210,15 @@ public sealed class TelegramApi(OutboundPolicy outbound)
 
         var text = Text(message, "text");
         var image = Photo(message);
-        var other = text is null && image is null
+        var voice = message.TryGetProperty("voice", out var v)
+            && !(v.TryGetProperty("file_size", out var size) && size.TryGetInt64(out var bytes) && bytes > CaptureSink.MaxAudioBytes)
+                ? Text(v, "file_id")
+                : null;
+        var other = text is null && image is null && voice is null
             && new[] { "voice", "audio", "video", "video_note", "document", "sticker", "location", "contact", "poll" }
                 .Any(kind => message.TryGetProperty(kind, out _));
-        return new TelegramUpdate(updateId, chatId, chatType, text, username, firstName, image, Text(message, "caption"), other);
+        return new TelegramUpdate(updateId, chatId, chatType, text, username, firstName, image, Text(message, "caption"), other,
+            Voice: voice);
     }
 
     private static TelegramImage? Photo(JsonElement message)

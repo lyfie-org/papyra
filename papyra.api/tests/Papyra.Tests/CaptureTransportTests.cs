@@ -67,7 +67,7 @@ public sealed class CaptureTransportTests : IAsyncLifetime
         if (path.StartsWith("/file/", StringComparison.Ordinal))
         {
             _downloads.Enqueue(path);
-            await ctx.Response.Body.WriteAsync(Png);
+            await ctx.Response.Body.WriteAsync(path.EndsWith(".oga", StringComparison.Ordinal) ? AudioSamples.Tone : Png);
             return;
         }
         if (path.StartsWith("/bot", StringComparison.Ordinal))
@@ -83,6 +83,13 @@ public sealed class CaptureTransportTests : IAsyncLifetime
             };
             ctx.Response.ContentType = "application/json";
             await ctx.Response.WriteAsync($$"""{"ok":true,"result":{{result}}}""");
+            return;
+        }
+
+        if (path == "/v1/audio/transcriptions")
+        {
+            await ctx.Request.ReadFormAsync();
+            await ctx.Response.WriteAsJsonAsync(new { text = "water the garden\non Friday" });
             return;
         }
 
@@ -281,15 +288,20 @@ public sealed class CaptureTransportTests : IAsyncLifetime
         Assert.Single(MediaRefParser.Extract(body));
         Assert.Contains("the gate", body);
 
-        Update("message", new { chat = Chat(42), voice = new { file_id = "v" } });
+        Update("message", new { chat = Chat(42), audio = new { file_id = "song" } });
         await Poll(app);
         Assert.Equal(CaptureCopy.Unsupported, Said().Last());
 
+        Update("message", new { chat = Chat(42), voice = new { file_id = "v" } });
+        await Poll(app);
+        Assert.Equal(CaptureCopy.VoiceFailed, Said().Last());
+
+        var downloads = _downloads.Count;
         _filePath = "../../etc/passwd";
         Update("message", new { chat = Chat(42), document = new { file_id = "d", mime_type = "image/png", file_name = "scan.png" } });
         await Poll(app);
         Assert.Equal(CaptureCopy.PhotoFailed, Said().Last());
-        Assert.Single(_downloads);
+        Assert.Equal(downloads, _downloads.Count);
     });
 
     private void Send(object message) => _stream.Writer.TryWrite(JsonSerializer.Serialize(message));
@@ -404,6 +416,92 @@ public sealed class CaptureTransportTests : IAsyncLifetime
         var undone = await Json(await app.Client.PostAsync($"/api/capture/{recent.GetProperty("id").GetString()}/undo", null));
         Assert.True(undone.GetProperty("ok").GetBoolean());
         Assert.Equal(HttpStatusCode.NotFound, (await app.Client.PostAsync("/api/capture/ffffffffffff/undo", null)).StatusCode);
+    });
+
+    private async Task TranscribeHere(App app)
+    {
+        app.Factory.Services.GetRequiredService<MediaJobQueue>().Settle = TimeSpan.FromMilliseconds(10);
+        Assert.True((await app.Client.PutAsJsonAsync("/api/admin/transcription",
+            new { engine = "external", url = _url + "/v1", model = "m", allowHost = true })).IsSuccessStatusCode);
+        var host = new Uri(_url).Authority;
+        Assert.True((await app.Client.PutAsJsonAsync("/api/transcription/me", new { writeOut = true, host })).IsSuccessStatusCode);
+    }
+
+    private static async Task Eventually(Func<Task<bool>> done, string what)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (!await done() && DateTime.UtcNow < deadline) await Task.Delay(50);
+        Assert.True(await done(), "Timed out waiting for " + what);
+    }
+
+    [Fact]
+    public Task Telegram_AVoiceMessage_IsKept_WrittenOutUnderIt_AndUndoneWhole() => With(async app =>
+    {
+        await SetUpServices(app);
+        await Link(app, NotificationCatalog.Telegram, "42");
+        await Switch(app, "telegram", true);
+        await TranscribeHere(app);
+        _filePath = "voice/file_1.oga";
+
+        Update("message", new { chat = Chat(42), text = "before" });
+        Update("message", new { chat = Chat(42), voice = new { file_id = "v1", file_size = 2000 }, caption = "garden" });
+        await Poll(app);
+        Assert.Equal(CaptureCopy.VoiceInbox + CaptureCopy.VoiceWritingOut, Said().Last());
+        var undo = _telegram.Last(c => c.Method == "sendMessage").Body.GetProperty("reply_markup")
+            .GetProperty("inline_keyboard")[0][0].GetProperty("callback_data").GetString()!;
+        Update("message", new { chat = Chat(42), text = "after" });
+        await Poll(app);
+
+        await Eventually(async () => (await Inbox(app)).Contains("[Transcription]"), "the words");
+        var body = await Inbox(app);
+        Assert.Matches(@"before\n\ngarden\n\n!\[\[chat-voice-[0-9a-f]{8}\.opus\]\]\n\n> \[Transcription\]: water the garden on Friday\n\nafter", body);
+
+        Update("callback_query", new { id = "cb", data = undo, message = new { message_id = 3, chat = Chat(42) } });
+        await Poll(app);
+        Assert.Equal("before\n\nafter", (await Inbox(app)).Trim());
+    });
+
+    [Fact]
+    public Task Telegram_AVoiceMessage_ForTheJournal_GetsItsWordsInTheDay() => With(async app =>
+    {
+        await SetUpServices(app);
+        await Link(app, NotificationCatalog.Telegram, "42");
+        await Switch(app, "telegram", true, CaptureTargets.Journal);
+        await TranscribeHere(app);
+        _filePath = "voice/file_2.oga";
+
+        Update("message", new { chat = Chat(42), voice = new { file_id = "v2" } });
+        await Poll(app);
+        Assert.Equal(CaptureCopy.VoiceJournal + CaptureCopy.VoiceWritingOut, Said().Last());
+        await Eventually(async () => (await File.ReadAllTextAsync(app.FileFor(app.Today))).Contains("*Transcript: water the garden on Friday*"), "the day");
+        var undo = "u:" + app.Factory.Services.GetRequiredService<CaptureHistory>().Recent(app.Uid).First().Id;
+
+        Update("callback_query", new { id = "cb", data = undo, message = new { message_id = 4, chat = Chat(42) } });
+        await Poll(app);
+        var day = await File.ReadAllTextAsync(app.FileFor(app.Today));
+        Assert.DoesNotContain("chat-voice", day);
+        Assert.DoesNotContain("Transcript", day);
+    });
+
+    [Fact]
+    public Task Telegram_AVoiceMessage_IsStillKept_WhenNothingWritesItOut() => With(async app =>
+    {
+        await SetUpServices(app);
+        await Link(app, NotificationCatalog.Telegram, "42");
+        await Switch(app, "telegram", true);
+        _filePath = "voice/file_3.oga";
+
+        Update("message", new { chat = Chat(42), voice = new { file_id = "v3" } });
+        await Poll(app);
+        Assert.Equal(CaptureCopy.VoiceInbox, Said().Last());
+        var name = Assert.Single(MediaRefParser.Extract(await Inbox(app)));
+        Assert.Equal(AudioSamples.Tone, await File.ReadAllBytesAsync(Path.Combine(app.Dir, "users", app.Uid, "media", name)));
+
+        var before = _downloads.Count;
+        Update("message", new { chat = Chat(42), voice = new { file_id = "v4", file_size = 30_000_000 } });
+        await Poll(app);
+        Assert.Equal(CaptureCopy.Unsupported, Said().Last());
+        Assert.Equal(before, _downloads.Count);
     });
 
     [Theory]

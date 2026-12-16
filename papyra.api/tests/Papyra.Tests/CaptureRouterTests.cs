@@ -74,7 +74,8 @@ public sealed class CaptureRouterTests
             sp.GetRequiredService<JournalService>(), sp.GetRequiredService<JournalSettings>(), sp.GetRequiredService<VaultState>(),
             sp.GetRequiredService<NoteBodyWriter>(), sp.GetRequiredService<MarkdownStorageService>(), sp.GetRequiredService<WriteRing>(),
             sp.GetRequiredService<SearchIndexService>(), sp.GetRequiredService<EmbeddingService>(), sp.GetRequiredService<ICollabEngine>(),
-            sp.GetRequiredService<NoteWriteLocks>(), clock, NullLogger<CaptureRouter>.Instance);
+            sp.GetRequiredService<NoteWriteLocks>(), clock, sp.GetRequiredService<AudioTranscriptionService>(),
+            sp.GetRequiredService<MediaTextStore>(), NullLogger<CaptureRouter>.Instance);
         return new Bot(app, router, settings, history, clock);
     }
 

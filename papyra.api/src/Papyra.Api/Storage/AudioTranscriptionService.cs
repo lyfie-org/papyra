@@ -25,7 +25,10 @@ public sealed class AudioTranscriptionService : IMediaJobHandler, IDisposable
     private static readonly HashSet<string> SendableOutside = new(StringComparer.OrdinalIgnoreCase)
         { ".wav", ".weba", ".webm", ".m4a", ".mp3", ".ogg", ".opus", ".flac" };
 
+    public const string ChatVoicePrefix = "chat-voice-";
     private const double AssumedBytesPerSecond = 4000;
+    private static readonly TimeSpan NewEnough = TimeSpan.FromDays(1);
+    private static readonly TimeSpan FileClockLag = TimeSpan.FromMilliseconds(100);
 
     private readonly SpeechModelService _speech;
     private readonly SpeechSettings _settings;
@@ -80,9 +83,12 @@ public sealed class AudioTranscriptionService : IMediaJobHandler, IDisposable
 
     public bool ReadsLockedMedia => false;
 
+    private static bool IsOpus(string fileName) =>
+        Path.GetExtension(fileName).ToLowerInvariant() is ".opus" or ".ogg";
+
     public bool Accepts(string fileName) => _settings.Engine == SpeechEngines.External
         ? SendableOutside.Contains(Path.GetExtension(fileName))
-        : string.Equals(Path.GetExtension(fileName), ".wav", StringComparison.OrdinalIgnoreCase);
+        : IsOpus(fileName) || string.Equals(Path.GetExtension(fileName), ".wav", StringComparison.OrdinalIgnoreCase);
 
     public bool NeedsWav(string uid) => _settings.Engine == SpeechEngines.Local && WritesOut(uid);
 
@@ -98,9 +104,11 @@ public sealed class AudioTranscriptionService : IMediaJobHandler, IDisposable
     public bool Takes(string uid, string name, bool asked)
     {
         if (!Accepts(name) || !WritesOut(uid)) return false;
-        if (asked || _settings.Engine != SpeechEngines.External) return true;
+        if (asked) return true;
         var path = Path.Combine(PapyraPaths.UserMediaDir(_config, _contentRoot, uid), name);
-        return _prefs.Read(uid).AgreedAt is { } agreed && File.Exists(path) && File.GetLastWriteTimeUtc(path) >= agreed;
+        if (_settings.Engine != SpeechEngines.External)
+            return !IsOpus(name) || (File.Exists(path) && _clock.GetUtcNow().UtcDateTime - File.GetLastWriteTimeUtc(path) < NewEnough);
+        return _prefs.Read(uid).AgreedAt is { } agreed && File.Exists(path) && File.GetLastWriteTimeUtc(path) >= agreed - FileClockLag;
     }
 
     public Task<string> ExtractAsync(string mediaPath, CancellationToken ct) => LocalAsync(mediaPath, ct);
@@ -111,7 +119,7 @@ public sealed class AudioTranscriptionService : IMediaJobHandler, IDisposable
 
         var endpoint = _settings.External ?? throw new MediaJobRefused(SpeechRefusals.Refused);
         var month = SpeechUsageStore.Month(_clock.GetUtcNow(), (await UserAsync(uid, ct))?.TimeZone);
-        var length = WavSeconds(mediaPath);
+        var length = WavSeconds(mediaPath) ?? (IsOpus(mediaPath) ? OpusSeconds(mediaPath) : null);
         var expected = length ?? new FileInfo(mediaPath).Length / AssumedBytesPerSecond;
         if (_settings.Cap is { } cap && _usage.Used(uid, month) + expected > cap * 60) throw new MediaJobRefused(SpeechRefusals.Limit);
 
@@ -127,7 +135,7 @@ public sealed class AudioTranscriptionService : IMediaJobHandler, IDisposable
         try
         {
             var factory = Factory() ?? throw new InvalidOperationException("Whisper model unavailable.");
-            await using var audio = File.OpenRead(mediaPath);
+            await using var audio = OpenAsWav(mediaPath);
             using var processor = factory.CreateBuilder().Build();
             var sb = new StringBuilder();
             await foreach (var segment in processor.ProcessAsync(audio, ct))
@@ -138,6 +146,20 @@ public sealed class AudioTranscriptionService : IMediaJobHandler, IDisposable
         {
             _gate.Release();
         }
+    }
+
+    private static Stream OpenAsWav(string path)
+    {
+        if (!IsOpus(path)) return File.OpenRead(path);
+        using var source = File.OpenRead(path);
+        return OggOpus.ToWav(source) ?? throw new MediaJobRefused(SpeechRefusals.Refused);
+    }
+
+    private static double? OpusSeconds(string path)
+    {
+        using var source = File.OpenRead(path);
+        using var wav = OggOpus.ToWav(source);
+        return wav is null ? null : (wav.Length - 44) / 32000d;
     }
 
     internal static double? WavSeconds(string path)
@@ -185,26 +207,58 @@ public sealed class AudioTranscriptionService : IMediaJobHandler, IDisposable
     {
         var referrers = _state.SnapshotAll(ownerUid).Where(n => !n.Trashed && !n.Secure && _refs.References(n, fileName))
             .OrderBy(n => n.Id, StringComparer.Ordinal).ToList();
+        var fromChat = fileName.StartsWith(ChatVoicePrefix, StringComparison.Ordinal);
         var note = referrers.FirstOrDefault(TakesTranscript);
         if (note is null)
         {
-            if (referrers.FirstOrDefault(JournalPaths.IsJournal) is { } day) await AddToDayAsync(ownerUid, day, text, ct);
+            if (referrers.FirstOrDefault(JournalPaths.IsJournal) is { } day) await AddToDayAsync(ownerUid, day, fileName, text, ct);
             return;
         }
 
         await _writer.ChangeAsync(ownerUid, note.Id, current =>
-            current.Secure || current.Trashed ? NoteEdit.Keep : new NoteEdit(AppendTranscription(current.Body, text)),
-            LiveRoomPolicy.Merge, ct);
+        {
+            if (current.Secure || current.Trashed) return NoteEdit.Keep;
+            if (!fromChat) return new NoteEdit(AppendTranscription(current.Body, text));
+            return InsertUnder(current.Body, fileName, NoteQuote(text)) is { } body ? new NoteEdit(body) : NoteEdit.Keep;
+        }, LiveRoomPolicy.Merge, ct);
         _logger.LogInformation("Appended transcription of {File} to note {NoteId}.", fileName, note.Id);
     }
 
-    private async Task AddToDayAsync(string uid, Note day, string text, CancellationToken ct)
+    private async Task AddToDayAsync(string uid, Note day, string fileName, string text, CancellationToken ct)
     {
-        if (!_prefs.Read(uid).AddAutomatically || !_journalSettings.IsEnabled(uid)) return;
+        var fromChat = fileName.StartsWith(ChatVoicePrefix, StringComparison.Ordinal);
+        if ((!fromChat && !_prefs.Read(uid).AddAutomatically) || !_journalSettings.IsEnabled(uid)) return;
         if (!JournalPaths.TryDateFromId(day.Id, out var date) || await UserAsync(uid, ct) is not { } user) return;
-        var line = $"*Transcript: {string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))}*";
-        await _services.GetRequiredService<JournalService>().AppendAsync(uid, date, line, null, JournalActor.Owner, user.TimeZone,
-            !string.IsNullOrEmpty(user.VaultPinHash), false, ct);
+        var journal = _services.GetRequiredService<JournalService>();
+        var pinSet = !string.IsNullOrEmpty(user.VaultPinHash);
+        if (!fromChat)
+        {
+            await journal.AppendAsync(uid, date, DayLine(text), null, JournalActor.Owner, user.TimeZone, pinSet, false, ct);
+            return;
+        }
+        var write = new JournalWrite
+        {
+            ForceSnapshot = true,
+            Transform = body => InsertUnder(body, fileName, DayLine(text)) ?? body,
+        };
+        await journal.WriteAsync(uid, date, write, JournalActor.Owner, user.TimeZone, pinSet, false, ct);
+    }
+
+    private static string OneLine(string text) =>
+        string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    internal static string NoteQuote(string text) => $"> [Transcription]: {OneLine(text)}";
+
+    internal static string DayLine(string text) => $"*Transcript: {OneLine(text)}*";
+
+    internal static string? InsertUnder(string body, string fileName, string line)
+    {
+        var lines = (body ?? string.Empty).Replace("\r\n", "\n").Split('\n').ToList();
+        var at = lines.FindLastIndex(l => l.Contains($"![[{fileName}]]", StringComparison.Ordinal));
+        if (at < 0) return null;
+        lines.InsertRange(at + 1, at + 1 < lines.Count && lines[at + 1].Trim().Length > 0 ? ["", line, ""] : ["", line]);
+        var joined = string.Join('\n', lines);
+        return (body ?? string.Empty).Contains("\r\n", StringComparison.Ordinal) ? joined.Replace("\n", "\r\n") : joined;
     }
 
     private async Task<User?> UserAsync(string uid, CancellationToken ct)

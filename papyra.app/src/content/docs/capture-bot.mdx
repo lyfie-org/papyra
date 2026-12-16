@@ -43,11 +43,22 @@ to *Chat to-dos* instead; if you lock it, the bot says so and saves nothing.
 | `/note an idea` | Makes a new note; the first line is its title |
 | A link on its own line | [Clips](/docs/clipper/) the page; the rest of the message becomes your note on it |
 | A picture | Saves it, with your caption (up to 10 MB) |
+| A voice message | Saves the recording, and writes it out if voice notes are on for you (up to 20 MB) |
 | `/today` | Says how many to-dos are due and overdue, and whether you have written today |
 | `/help` | Lists the commands |
 
-A picture goes to your journal if plain messages go there, and to *Chat inbox* otherwise. Voice messages
-and other files are not saved yet, and the bot says so.
+A picture or a voice message goes to your journal if plain messages go there, and to *Chat inbox* otherwise.
+Other files are not saved yet, and the bot says so.
+
+### Voice messages
+
+The recording is always kept. It is written out when your server has voice notes set up (*Administration →
+Voice notes*) and **Write out my voice notes** is on for you under *Settings → Journal*. The words appear
+under the recording, in the note or the day, and the bot says when it will do this. They are never sent back
+to the chat.
+
+Telegram and Discord voice messages are written out by either engine. An audio file in another format, such
+as one sent through ntfy, is written out only by an external service.
 
 ### Dates in a to-do
 
@@ -66,7 +77,7 @@ item the same way as one you [type in Papyra](/docs/todo/), so it shows in **Due
 The reply to anything saved has an **Undo** button, good for **10 minutes**. The last 10 captures are also listed under the
 service in *Settings → Notifications*, with a link to each and the same Undo.
 
-Undo removes exactly what the message added. If you have changed it since, say by ticking the to-do, it is
+Undo removes exactly what the message added, the words of a voice message included. If you have changed it since, say by ticking the to-do, it is
 left alone. A note or clip the bot made goes to the Trash, unless you have edited it.
 
 **History** in a note's toolbar shows what arrived by message as **via Telegram**, **via Discord** or
@@ -83,7 +94,8 @@ left alone. A note or clip the bot made goes to the Trash, unless you have edite
 - The bot can add. It cannot read, edit or delete what is already there.
 
 What you send passes through Telegram, Discord or your ntfy server, which can see it, the same as any
-message there. [What leaves your server](/docs/notifications/#what-leaves-your-server) lists every
+message there. If your server uses an external transcription service and you agreed to it, the audio of a
+voice message goes there too. [What leaves your server](/docs/notifications/#what-leaves-your-server) lists every
 connection.
 
 ## Each service

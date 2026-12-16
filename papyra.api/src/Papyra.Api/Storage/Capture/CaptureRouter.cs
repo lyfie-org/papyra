@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Papyra.Api.Collab;
 using Papyra.Api.Data;
@@ -10,7 +11,7 @@ namespace Papyra.Api.Storage.Capture;
 
 public sealed record CaptureMessage(
     int UserId, string Channel, string? Text, Func<CancellationToken, Task<byte[]?>>? Photo = null, string? PhotoName = null,
-    bool Unsupported = false);
+    bool Unsupported = false, Func<CancellationToken, Task<byte[]?>>? Voice = null);
 
 public sealed record CaptureReply(string Text, string? UndoId = null);
 
@@ -32,6 +33,10 @@ public static class CaptureCopy
     public const string LinkFailed = "I couldn’t save that link.";
     public const string PhotoFailed = "I couldn’t save that picture.";
     public const string Unsupported = "I can’t save that kind of message yet.";
+    public const string VoiceInbox = "Voice note added to your Chat inbox.";
+    public const string VoiceJournal = "Voice note added to today’s journal.";
+    public const string VoiceWritingOut = " I’ll write it out.";
+    public const string VoiceFailed = "I couldn’t save that recording.";
     public const string Undone = "Undone.";
     public const string TooLate = "It’s too late to undo that.";
     public const string AlreadyUndone = "Already undone.";
@@ -43,6 +48,7 @@ public static class CaptureCopy
         + "/journal what happened today\n"
         + "/note an idea worth keeping\n"
         + "A link on its own line is clipped.\n"
+        + "A picture or a voice message is kept.\n"
         + "/today shows what’s due.";
 
     public static string Missing(string command) => $"Put the words after {command}, like “{command} buy milk”.";
@@ -52,7 +58,8 @@ public sealed class CaptureRouter(
     IServiceScopeFactory scopes, CaptureSink sink, CaptureSettingsStore settings, CaptureHistory history,
     TodoDueIndex due, JournalService journal, JournalSettings journalSettings, VaultState state, NoteBodyWriter writer,
     MarkdownStorageService storage, WriteRing writeRing, SearchIndexService search, EmbeddingService embeddings,
-    ICollabEngine collab, NoteWriteLocks writeLocks, TimeProvider clock, ILogger<CaptureRouter> logger)
+    ICollabEngine collab, NoteWriteLocks writeLocks, TimeProvider clock, AudioTranscriptionService transcription,
+    MediaTextStore texts, ILogger<CaptureRouter> logger)
 {
     public static readonly TimeSpan UndoWindow = TimeSpan.FromMinutes(10);
     public const int MessagesPerMinute = 20;
@@ -82,6 +89,7 @@ public sealed class CaptureRouter(
         try
         {
             if (message.Photo is { } photo) return await PhotoAsync(sender, channel, photo, message.PhotoName, text, ct);
+            if (message.Voice is { } voice) return await VoiceAsync(sender, channel, voice, text, ct);
             if (message.Unsupported) return new CaptureReply(CaptureCopy.Unsupported);
 
             var command = CaptureCommand.Parse(text, sender.Today);
@@ -93,12 +101,12 @@ public sealed class CaptureRouter(
                 CommandKind.Missing => new CaptureReply(CaptureCopy.Missing(command.Text)),
                 CommandKind.Today => Today(sender),
                 CommandKind.Todo => await TodoAsync(sender, command, ct),
-                CommandKind.Journal => await JournalAsync(sender, command.Text, ct),
+                CommandKind.Journal => await JournalAsync(sender, command.Text, CaptureCopy.JournalAdded, ct),
                 CommandKind.Note => await NoteAsync(sender, command.Text, ct),
                 CommandKind.Link => await LinkAsync(sender, command, ct),
                 _ => channel.Target switch
                 {
-                    CaptureTargets.Journal => await JournalAsync(sender, command.Text, ct),
+                    CaptureTargets.Journal => await JournalAsync(sender, command.Text, CaptureCopy.JournalAdded, ct),
                     CaptureTargets.Todo => await TodoAsync(sender, CaptureCommand.Todo(command.Text, sender.Today), ct),
                     _ => await InboxAsync(sender, command.Text, CaptureCopy.InboxAdded, ct),
                 },
@@ -224,12 +232,12 @@ public sealed class CaptureRouter(
         };
     }
 
-    private async Task<CaptureReply> JournalAsync(Sender sender, string text, CancellationToken ct)
+    private async Task<CaptureReply> JournalAsync(Sender sender, string text, string said, CancellationToken ct)
     {
         var status = await sink.AppendToJournalAsync(sender.Uid, text, sender.Actor, sender.TimeZone, sender.PinSet, ct);
         return status switch
         {
-            AppendStatus.Ok => Remember(sender, CaptureKinds.Journal, null, JournalClock.Format(sender.Today), text.Trim(), CapturePlaces.Journal, CaptureCopy.JournalAdded),
+            AppendStatus.Ok => Remember(sender, CaptureKinds.Journal, null, JournalClock.Format(sender.Today), text.Trim(), CapturePlaces.Journal, said),
             AppendStatus.Locked => new CaptureReply(CaptureCopy.JournalLocked),
             _ => new CaptureReply(journalSettings.IsEnabled(sender.Uid) ? CaptureCopy.Failed : CaptureCopy.JournalOff),
         };
@@ -267,8 +275,37 @@ public sealed class CaptureRouter(
         if (saved is null) return new CaptureReply(CaptureCopy.PhotoFailed);
         var block = string.IsNullOrWhiteSpace(caption) ? $"![[{saved}]]" : $"![[{saved}]]\n\n{caption.Trim()}";
         return journalTarget
-            ? await JournalAsync(sender, block, ct)
+            ? await JournalAsync(sender, block, CaptureCopy.JournalAdded, ct)
             : await InboxAsync(sender, block, "Picture added to your Chat inbox.", ct);
+    }
+
+    private async Task<CaptureReply> VoiceAsync(
+        Sender sender, ChannelCapture channel, Func<CancellationToken, Task<byte[]?>> voice, string? caption, CancellationToken ct)
+    {
+        var journalTarget = channel.Target == CaptureTargets.Journal;
+        if (journalTarget && !journalSettings.IsEnabled(sender.Uid)) return new CaptureReply(CaptureCopy.JournalOff);
+        if (journalTarget && journal.Get(sender.Uid, sender.Today) is { Secure: true }) return new CaptureReply(CaptureCopy.JournalLocked);
+
+        var bytes = await voice(ct);
+        var saved = bytes is null ? null : await sink.SaveAudioAsync(sender.Uid, bytes, ct);
+        if (saved is null) return new CaptureReply(CaptureCopy.VoiceFailed);
+        var more = transcription.Takes(sender.Uid, saved, asked: false) ? CaptureCopy.VoiceWritingOut : string.Empty;
+        var block = string.IsNullOrWhiteSpace(caption) ? $"![[{saved}]]" : $"{caption.Trim()}\n\n![[{saved}]]";
+        return journalTarget
+            ? await JournalAsync(sender, block, CaptureCopy.VoiceJournal + more, ct)
+            : await InboxAsync(sender, block, CaptureCopy.VoiceInbox + more, ct);
+    }
+
+    private static readonly Regex ChatRecording = new($@"!\[\[({AudioTranscriptionService.ChatVoicePrefix}[^\]]+)\]\]", RegexOptions.Compiled);
+
+    private string? WithoutCapture(string uid, string body, string added)
+    {
+        if (CaptureUndo.Remove(body, added) is not { } next) return null;
+        if (ChatRecording.Match(added) is not { Success: true } recording
+            || texts.Read(uid, recording.Groups[1].Value, MediaTextStore.Transcript) is not { Length: > 0 } words) return next;
+        foreach (var line in new[] { AudioTranscriptionService.NoteQuote(words), AudioTranscriptionService.DayLine(words) })
+            next = CaptureUndo.Remove(next, line) ?? next;
+        return next;
     }
 
     private async Task<string> InboxNoteAsync(Sender sender, CancellationToken ct)
@@ -318,7 +355,7 @@ public sealed class CaptureRouter(
         var (_, refusal) = await writer.ChangeAsync(sender.Uid, entry.NoteId ?? string.Empty, note =>
         {
             if (note.Secure) outcome = CaptureCopy.TodoLocked;
-            else if (!note.Trashed && CaptureUndo.Remove(note.Body, entry.Added) is { } body)
+            else if (!note.Trashed && WithoutCapture(sender.Uid, note.Body, entry.Added) is { } body)
             {
                 outcome = CaptureCopy.Undone;
                 return new NoteEdit(body);
@@ -342,7 +379,7 @@ public sealed class CaptureRouter(
             ForceSnapshot = true,
             Transform = body =>
             {
-                if (CaptureUndo.Remove(body, entry.Added) is not { } next) return body;
+                if (WithoutCapture(sender.Uid, body, entry.Added) is not { } next) return body;
                 removed = true;
                 return next;
             },

@@ -155,12 +155,16 @@ public sealed class CaptureSink(
         return note;
     }
 
-    public Task<AppendStatus> AppendAsync(string uid, string noteId, string text, CaptureActor actor, CancellationToken ct) =>
-        ChangeAsync(uid, noteId, actor, note =>
+    public async Task<AppendStatus> AppendAsync(string uid, string noteId, string text, CaptureActor actor, CancellationToken ct)
+    {
+        var status = await ChangeAsync(uid, noteId, actor, note =>
         {
             var current = note.Body.TrimEnd();
             return current.Length == 0 ? text.Trim() + "\n" : $"{current}\n\n{text.Trim()}\n";
         }, ct);
+        if (status == AppendStatus.Ok) mediaJobs.EnqueueNewRefs(uid, null, text);
+        return status;
+    }
 
     public Task<AppendStatus> AppendTodoAsync(string uid, string noteId, string item, CaptureActor actor, CancellationToken ct)
     {
@@ -252,6 +256,29 @@ public sealed class CaptureSink(
         return saved;
     }
 
+    private async Task<string> StoreAsync(string uid, byte[] bytes, string name, CancellationToken ct)
+    {
+        var mediaDir = PapyraPaths.UserMediaDir(config, env.ContentRootPath, uid);
+        Directory.CreateDirectory(mediaDir);
+        var dest = PathGuard.ResolveAndVerify(mediaDir, name, loggers.CreateLogger("PathGuard"));
+        var tmp = Path.Combine(mediaDir, $"{Guid.NewGuid():N}.tmp");
+        await File.WriteAllBytesAsync(tmp, bytes, ct);
+        File.Move(tmp, dest);
+        mediaMeta.Record(uid, dest, Convert.ToHexStringLower(SHA256.HashData(bytes)), null, hasPoster: false);
+        return name;
+    }
+
+    public const int MaxAudioBytes = 20 * 1024 * 1024;
+
+    public async Task<string?> SaveAudioAsync(string uid, byte[] bytes, CancellationToken ct)
+    {
+        if (bytes.Length == 0 || bytes.Length > MaxAudioBytes) return null;
+        var sniffed = MediaSniffer.Sniff(bytes.AsSpan(0, Math.Min(bytes.Length, MediaSniffer.HeaderBytes)), "voice");
+        return sniffed.Kind == "audio"
+            ? await StoreAsync(uid, bytes, $"{AudioTranscriptionService.ChatVoicePrefix}{Guid.NewGuid().ToString("N")[..8]}{sniffed.Extension}", ct)
+            : null;
+    }
+
     public async Task<string?> SaveImageAsync(string uid, byte[] bytes, string? stem, CancellationToken ct)
     {
         if (bytes.Length == 0 || bytes.Length > MaxImageBytes) return null;
@@ -261,15 +288,6 @@ public sealed class CaptureSink(
         var slug = NoteFileNamer.Slug(stem);
         if (slug.Length == 0) slug = "clip";
         if (slug.Length > 48) slug = slug[..48].TrimEnd('-');
-        var name = $"{slug}-{Guid.NewGuid().ToString("N")[..6]}{sniffed.Extension}";
-
-        var mediaDir = PapyraPaths.UserMediaDir(config, env.ContentRootPath, uid);
-        Directory.CreateDirectory(mediaDir);
-        var dest = PathGuard.ResolveAndVerify(mediaDir, name, loggers.CreateLogger("PathGuard"));
-        var tmp = Path.Combine(mediaDir, $"{Guid.NewGuid():N}.tmp");
-        await File.WriteAllBytesAsync(tmp, bytes, ct);
-        File.Move(tmp, dest);
-        mediaMeta.Record(uid, dest, Convert.ToHexStringLower(SHA256.HashData(bytes)), null, hasPoster: false);
-        return name;
+        return await StoreAsync(uid, bytes, $"{slug}-{Guid.NewGuid().ToString("N")[..6]}{sniffed.Extension}", ct);
     }
 }

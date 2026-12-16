@@ -210,6 +210,10 @@ public sealed partial class NtfyCapture(
             return new CaptureMessage(inbox.UserId, channel, note,
                 cancel => CappedDownload.GetAsync(outbound.Client, file.Url, CaptureSink.MaxImageBytes, inbox.Token, cancel), file.Name);
 
+        if (ours && file.Type?.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) == true)
+            return new CaptureMessage(inbox.UserId, channel, note,
+                Voice: cancel => CappedDownload.GetAsync(outbound.Client, file.Url, CaptureSink.MaxAudioBytes, inbox.Token, cancel));
+
         if (ours && file.Name == "attachment.txt"
             && await CappedDownload.GetAsync(outbound.Client, file.Url, MaxLongTextBytes, inbox.Token, ct) is { } bytes)
             return new CaptureMessage(inbox.UserId, channel, Encoding.UTF8.GetString(bytes));

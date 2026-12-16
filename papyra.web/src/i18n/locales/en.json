@@ -139,6 +139,8 @@
   "capture.help.linkDoes": "A clip of the page",
   "capture.help.photoSay": "A picture",
   "capture.help.photoDoes": "Saved with your caption",
+  "capture.help.voiceSay": "A voice message",
+  "capture.help.voiceDoes": "Kept, and written out if you use voice notes",
   "capture.recent.title": "Recent captures",
   "capture.where.inbox": "Chat inbox",
   "capture.where.todo": "To-do list",

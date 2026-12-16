@@ -11,10 +11,12 @@ public sealed class TelegramCapture(CaptureRouter router, CaptureLinks links, Te
         if (await links.TelegramUserAsync(chatId, ct) is not { } userId) return false;
 
         var image = update.Image;
+        var voice = update.Voice;
         var message = new CaptureMessage(
-            userId, NotificationCatalog.Telegram, image is null ? update.Text : update.Caption,
+            userId, NotificationCatalog.Telegram, image is null && voice is null ? update.Text : update.Caption,
             image is null ? null : cancel => api.DownloadFileAsync(token, image.FileId, CaptureSink.MaxImageBytes, cancel),
-            image?.Name, update.Other);
+            image?.Name, update.Other,
+            voice is null ? null : cancel => api.DownloadFileAsync(token, voice, CaptureSink.MaxAudioBytes, cancel));
         if (await router.HandleAsync(message, ct) is not { } reply) return true;
 
         var sent = await api.SendMessageAsync(token, chatId.ToString(), reply.Text, ct,

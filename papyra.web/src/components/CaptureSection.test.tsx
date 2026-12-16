@@ -72,7 +72,7 @@ describe('CaptureSection', () => {
     await waitFor(() => expect(screen.getByText('What you can send')).toBeTruthy());
     expect(calls.find(c => c.method === 'PUT')).toEqual({ url: '/api/capture/telegram', method: 'PUT', body: { accept: true } });
     expect(screen.getByText('Send a message to your Papyra bot in Telegram.')).toBeTruthy();
-    expect(document.querySelectorAll('.capture__help dt')).toHaveLength(6);
+    expect(document.querySelectorAll('.capture__help dt')).toHaveLength(7);
   });
 
   it('saves where plain messages go, and which list, offering only lists that can be written to', async () => {

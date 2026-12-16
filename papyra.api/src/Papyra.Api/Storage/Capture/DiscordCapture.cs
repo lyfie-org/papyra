@@ -210,13 +210,20 @@ public sealed class DiscordCapture(
         var text = Text(message, "content");
         if (string.IsNullOrWhiteSpace(text)) text = null;
         var unsupported = new CaptureMessage(userId, channel, null, Unsupported: true);
-        if ((Number(message, "flags") & VoiceMessageFlag) != 0) return [unsupported];
-
         var files = new List<Attachment>();
         if (message.TryGetProperty("attachments", out var attachments) && attachments.ValueKind == JsonValueKind.Array)
             foreach (var a in attachments.EnumerateArray())
                 if (Text(a, "url") is { } url)
                     files.Add(new Attachment(Text(a, "filename") ?? "file", url, Text(a, "content_type")));
+
+        if ((Number(message, "flags") & VoiceMessageFlag) != 0)
+        {
+            var spoken = files.FirstOrDefault(f => bot.IsFileAddress(f.Url));
+            return spoken is null
+                ? [unsupported]
+                : [new CaptureMessage(userId, channel, null,
+                    Voice: cancel => CappedDownload.GetAsync(outbound.Client, spoken.Url, CaptureSink.MaxAudioBytes, null, cancel))];
+        }
 
         var captures = new List<CaptureMessage>();
         var others = false;

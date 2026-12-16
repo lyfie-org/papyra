@@ -127,7 +127,8 @@ public sealed class TelegramLinker(
         }
         if (string.IsNullOrWhiteSpace(update.Text))
         {
-            if (capture is not null && (update.Image is not null || update.Other)) await capture.HandleAsync(update, chatId, token, ct);
+            if (capture is not null && (update.Image is not null || update.Voice is not null || update.Other))
+                await capture.HandleAsync(update, chatId, token, ct);
             return;
         }
 
