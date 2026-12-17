@@ -72,7 +72,10 @@ an unlisted proxy cannot spoof a client address past the rate limiter.
   files are sealed with a per-account key ring kept in `.papyra/`, so a copied
   notes folder or a plain git mirror does not expose them. Someone with the
   whole disk, keys included, could still open them. If you lose the keys, nobody
-  can, so back up the whole `/data` folder, hidden folders included.
+  can, so back up the whole `/data` folder, hidden folders included. Words read
+  out of what a locked note embeds (a recording's transcript, text found in a
+  picture) are sealed the same way. **The pictures, recordings and documents
+  themselves are not encrypted.**
 - **No third-party audit** has been performed.
 - **This is young software.** It has been in daily use, but not for years. Keep
   backups.

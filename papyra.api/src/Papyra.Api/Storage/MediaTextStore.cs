@@ -14,13 +14,15 @@ namespace Papyra.Api.Storage;
 /// Pruning moves sidecars to the media trash with their file; backups carry them.
 /// </para>
 /// </summary>
-public sealed class MediaTextStore(IConfiguration config, IHostEnvironment env)
+public sealed class MediaTextStore(IConfiguration config, IHostEnvironment env, LockedNoteCipher cipher)
 {
     public const string Ocr = "ocr";
     public const string Transcript = "transcript";
 
     /// <summary>Cap per sidecar (and so per attachment in the index): 256 KB of text.</summary>
     public const int MaxChars = 256 * 1024;
+
+    private static readonly string[] Kinds = [Ocr, Transcript];
 
     private string Dir(string uid) => PapyraPaths.UserMediaDerivedDir(config, env.ContentRootPath, uid);
 
@@ -37,25 +39,68 @@ public sealed class MediaTextStore(IConfiguration config, IHostEnvironment env)
 
     public string? Read(string uid, string name, string kind)
     {
+        if (Stored(uid, name, kind) is not { } stored) return null;
+        if (!LockedNoteCipher.IsEnvelope(stored)) return stored;
+        return cipher.TryOpen(uid, stored, out _, out var text) ? text : null;
+    }
+
+    private string? Stored(string uid, string name, string kind)
+    {
         var path = PathFor(uid, name, kind);
         if (path is null || !File.Exists(path)) return null;
         try { return File.ReadAllText(path, Encoding.UTF8); }
         catch (IOException) { return null; }
     }
 
+    private static bool IsOpenText(string? stored) =>
+        !string.IsNullOrEmpty(stored) && !LockedNoteCipher.IsEnvelope(stored);
+
+    public bool HasOpenText(string uid, string name) => Kinds.Any(kind => IsOpenText(Stored(uid, name, kind)));
+
+    public IReadOnlyCollection<string> Names(string uid)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        if (!Directory.Exists(Dir(uid))) return names;
+        foreach (var kind in Kinds)
+        {
+            var suffix = $".{kind}.txt";
+            foreach (var file in Directory.EnumerateFiles(Dir(uid), "*" + suffix))
+                names.Add(Path.GetFileName(file)[..^suffix.Length]);
+        }
+        return names;
+    }
+
+    public int Seal(string uid, string name)
+    {
+        var count = 0;
+        foreach (var kind in Kinds)
+        {
+            var stored = Stored(uid, name, kind);
+            if (!IsOpenText(stored)) continue;
+            Replace(PathFor(uid, name, kind)!, cipher.Seal(uid, string.Empty, stored!));
+            count++;
+        }
+        return count;
+    }
+
     /// <summary>
     /// Write (or replace) a sidecar atomically. Empty text is recorded too — an
     /// empty file means "looked, found nothing", so the job isn't run again.
     /// </summary>
-    public void Write(string uid, string name, string kind, string text)
+    public void Write(string uid, string name, string kind, string text, bool locked = false)
     {
         var path = PathFor(uid, name, kind) ?? throw new ArgumentException("Bad media name or text kind.");
         Directory.CreateDirectory(Dir(uid));
         var body = text.Length > MaxChars ? text[..MaxChars] : text;
+        Replace(path, locked && body.Length > 0 ? cipher.Seal(uid, string.Empty, body) : body);
+    }
+
+    private static void Replace(string path, string content)
+    {
         var tmp = path + $".{Guid.NewGuid():N}.tmp";
         try
         {
-            File.WriteAllText(tmp, body, new UTF8Encoding(false));
+            File.WriteAllText(tmp, content, new UTF8Encoding(false));
             File.Move(tmp, path, overwrite: true);
         }
         finally
@@ -76,7 +121,7 @@ public sealed class MediaTextStore(IConfiguration config, IHostEnvironment env)
         var sb = new StringBuilder();
         foreach (var name in MediaRefParser.Extract(body))
         {
-            foreach (var kind in (string[])[Ocr, Transcript])
+            foreach (var kind in Kinds)
             {
                 var text = Read(uid, name, kind);
                 if (string.IsNullOrWhiteSpace(text)) continue;

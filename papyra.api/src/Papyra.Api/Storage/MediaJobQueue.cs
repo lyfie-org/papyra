@@ -241,7 +241,8 @@ public sealed class MediaJobQueue : BackgroundService
             return;
         }
 
-        _texts.Write(job.UserId, job.Name, job.Kind, text);
+        _texts.Write(job.UserId, job.Name, job.Kind, text, locked: !IsOpenlyReferenced(job.UserId, job.Name));
+        if (!IsOpenlyReferenced(job.UserId, job.Name)) _texts.Seal(job.UserId, job.Name);
         _search.IndexNotes(job.UserId, _refs.Referrers(job.UserId, job.Name));
         Done(key);
         await AnnounceAsync(job.UserId, job.Name, ct);

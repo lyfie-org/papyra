@@ -306,8 +306,9 @@ extras, all off unless configured:
 | `Media:HeifConvert` | thumbnails for iPhone HEIC photos via libheif's `heif-convert` (most browsers already send JPEG) |
 
 Text read out of attachments is kept beside them (`.papyra/media/*.ocr.txt`,
-`*.transcript.txt`), so rebuilding search never re-runs OCR, and a locked note's
-pictures are never searchable. Unused attachments move to the trash after a week
+`*.transcript.txt`), so rebuilding search never re-runs OCR. For a locked note that
+text is sealed with the note's key (the attachment itself is not encrypted), and a locked
+note's pictures are never searchable. Unused attachments move to the trash after a week
 and are purged with it; anything an old version of a note shows is kept.
 
 </details>
