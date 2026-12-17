@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { flushOutbox } from '../lib/notesApi';
 import { flushJournalOutbox } from '../lib/journalApi';
@@ -23,7 +23,9 @@ export function useSyncEngine(): SyncState {
   const queryClient = useQueryClient();
   const journalOn = useJournalEnabled();
 
-  const drain = useCallback(async () => {
+  const chain = useRef<Promise<void>>(Promise.resolve());
+
+  const replay = useCallback(async () => {
     if (!navigator.onLine || getSyncState().syncing) return;
     if (getSyncState().pending === 0) return;
     const { synced } = await flushOutbox();
@@ -35,6 +37,11 @@ export function useSyncEngine(): SyncState {
     const days = await flushJournalOutbox();
     if (days.synced > 0) await queryClient.invalidateQueries({ queryKey: ['journal'] });
   }, [queryClient, journalOn]);
+
+  const drain = useCallback(() => {
+    chain.current = chain.current.then(replay, replay);
+    return chain.current;
+  }, [replay]);
 
   // Back online after an outage is when the server most likely changed under us
   // (an upgrade is a restart), so re-read its version with the rest of the catch-up.
@@ -55,6 +62,8 @@ export function useSyncEngine(): SyncState {
     const goOffline = () => setSync({ online: false });
     window.addEventListener('online', goOnline);
     window.addEventListener('offline', goOffline);
+    const shown = () => { if (!document.hidden) void drain(); };
+    document.addEventListener('visibilitychange', shown);
 
     // `online` only fires on a real interface change — the API can die while the
     // browser still believes it has a network, so retry on a slow timer too.
@@ -64,6 +73,7 @@ export function useSyncEngine(): SyncState {
     return () => {
       window.removeEventListener('online', goOnline);
       window.removeEventListener('offline', goOffline);
+      document.removeEventListener('visibilitychange', shown);
       window.clearInterval(timer);
     };
   }, [drain]);

@@ -93,9 +93,10 @@ export async function putNote(
   const park = async (): Promise<SaveOutcome> => {
     // A later write to the same note replaces the queued one, but must not drop
     // its promise to archive the revision it was going to overwrite.
-    const sticky = forceSnapshot || !!(await pendingWrite(id).catch(() => undefined))?.forceSnapshot;
+    const prior = await pendingWrite(id).catch(() => undefined);
+    const sticky = forceSnapshot || !!prior?.forceSnapshot;
     await queueWrite({
-      id, payload, base, queuedAt: new Date().toISOString(),
+      id, payload, base: prior ? prior.base : base, queuedAt: new Date().toISOString(),
       ...(collab ? { collab } : {}), ...(sticky ? { forceSnapshot: true } : {}),
     });
     await refreshPending();
@@ -166,10 +167,11 @@ export async function keepDraftVersion(id: string, draft: { title: string; body:
 }
 
 /** Server snapshot with queued local edits laid over the top. */
-export async function fetchNotesMerged(): Promise<Note[]> {
+export async function fetchNotesMerged(previous?: Note[]): Promise<Note[]> {
   let notes: Note[];
+  let res: Response | undefined;
   try {
-    const res = await fetchWithProgress('/api/notes');
+    res = await fetchWithProgress('/api/notes');
     if (!res.ok) throw new Error(`GET /api/notes failed: ${res.status}`);
     notes = await res.json();
     // The service worker tags a cached replay, so a 200 that never touched the
@@ -179,7 +181,8 @@ export async function fetchNotesMerged(): Promise<Note[]> {
     // Offline: the service worker replays the last good /api/notes response, so
     // this only really fails on a cold first-ever load with no cache.
     setSync({ online: false });
-    throw err;
+    if (!previous || !isOffline(res)) throw err;
+    notes = previous;
   }
 
   const queued = await pendingWrites();

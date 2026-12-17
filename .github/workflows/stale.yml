@@ -17,15 +17,15 @@ jobs:
       - uses: actions/stale@4391f3da665fdf50b6810c1a66712fb9ba21aa93 # v11.0.0
         with:
           only-labels: "needs info"
-          days-before-issue-stale: 14
-          days-before-issue-close: 7
+          days-before-issue-stale: 4
+          days-before-issue-close: 3
           days-before-pr-stale: -1
           days-before-pr-close: -1
           stale-issue-label: stale
           remove-stale-when-updated: true
           stale-issue-message: >
-            This has been waiting for more information for 14 days. If you can
-            add it, reply and it stays open. Otherwise it closes in 7 days.
+            Still waiting on the details asked for above. If there's no reply,
+            this closes automatically in 3 days.
           close-issue-message: >
-            Closing for now since the details we asked for didn't arrive.
-            Reopen it any time with the answers.
+            Closing for now since the details didn't arrive. Reply here with
+            them whenever you have them and it reopens.
