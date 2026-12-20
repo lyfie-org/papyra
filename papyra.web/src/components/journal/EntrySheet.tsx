@@ -433,21 +433,20 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
           </h1>
           {streakLine && !focus && <p className="journal-sheet__streak">{streakLine}</p>}
         </div>
-        {focus ? (
-          <button type="button" className="journal-sheet__exit" onClick={exitFocus}>
-            <Minimize2 size={14} aria-hidden="true" /> Exit focus
-          </button>
-        ) : (
-          <div className="journal-sheet__mood">
-            <MoodPicker
-              collapsible
-              compact
-              value={entry?.mood ?? null}
-              onChange={session.setMood}
-              disabled={!entry || entry.future || entry.trashed}
-            />
-          </div>
-        )}
+        <div className="journal-sheet__mood">
+          <MoodPicker
+            collapsible
+            compact
+            value={entry?.mood ?? null}
+            onChange={session.setMood}
+            disabled={!entry || entry.future || entry.trashed}
+          />
+          {focus && (
+            <button type="button" className="journal-sheet__exit" onClick={exitFocus}>
+              <Minimize2 size={14} aria-hidden="true" /> Exit focus
+            </button>
+          )}
+        </div>
       </header>
 
       {entry?.trashed && (
@@ -513,7 +512,7 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
               readOnly={readOnly}
               {...journalEditorProps}
               initialTheme={theme}
-              toolbar={toolbarShown && !history && !readOnly && !focus}
+              toolbar={toolbarShown && !history && !readOnly}
               toolbarAlignment="center"
               toolbarLayout={PAPYRA_TOOLBAR_LAYOUT}
               toolbarItems={toolbarItems}
@@ -575,7 +574,6 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
 
       {!locked && !history && <PhotoStrip markdown={draft} root={() => lexicalEditor?.getRootElement() ?? null} />}
 
-      {!focus && (
       <footer className="journal-sheet__foot">
         <div className="journal-sheet__foot-left">
           {words !== null && !locked && (
@@ -591,7 +589,7 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
             onClick={() => setToolbarOverride({ scope: toolbarScope, shown: !toolbarShown })}
             aria-pressed={toolbarShown} disabled={readOnly || locked}
           >Format</button>
-          {entry?.exists && !entry.trashed && !readOnly && !history && (!entry.locked || unlocked) && (
+          {!focus && entry?.exists && !entry.trashed && !readOnly && !history && (!entry.locked || unlocked) && (
             <BusyButton
               type="button" className="journal-sheet__tool" busyLabel={entry.locked ? 'Unlocking…' : 'Locking…'}
               onClick={() => setLock(!entry.locked)}
@@ -601,28 +599,30 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
               {entry.locked ? ' Remove lock' : ' Lock'}
             </BusyButton>
           )}
+          {!focus && (
           <button
             type="button" className="journal-sheet__tool"
             onClick={() => (history ? leaveHistory() : void openHistory())}
             aria-pressed={history} disabled={!entry?.exists || locked}
             data-tooltip="Earlier versions of this day"
           ><History size={14} aria-hidden="true" /> History</button>
-          {entry?.exists && !entry.trashed && !locked && (
+          )}
+          {!focus && entry?.exists && !entry.trashed && !locked && (
             <button type="button" className="journal-sheet__tool" onClick={() => void moveToTrash()} data-tooltip="Move this day to the Trash">
               <Trash2 size={14} aria-hidden="true" /> Trash
             </button>
           )}
+          {!focus && (
           <button
             type="button" className="journal-sheet__tool"
-            onClick={() => (focus ? exitFocus() : enterFocus())}
-            aria-pressed={focus} data-tooltip={focus ? 'Leave focus mode' : 'Focus mode'}
+            onClick={enterFocus}
+            aria-pressed={false} data-tooltip="Focus mode"
           >
-            {focus ? <Minimize2 size={14} aria-hidden="true" /> : <Maximize2 size={14} aria-hidden="true" />}
-            {focus ? ' Exit focus' : ' Focus'}
+            <Maximize2 size={14} aria-hidden="true" /> Focus
           </button>
+          )}
         </div>
       </footer>
-      )}
     </article>
   );
 }

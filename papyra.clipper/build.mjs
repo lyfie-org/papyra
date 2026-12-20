@@ -5,6 +5,11 @@ import { resolve } from 'node:path'
 const here = import.meta.dirname
 const web = resolve(here, '../papyra.web')
 const version = (await readFile(resolve(here, '../VERSION'), 'utf8')).trim()
+const buildNumber = (process.env.PAPYRA_CLIPPER_BUILD ?? '').trim()
+const label = (process.env.PAPYRA_CLIPPER_LABEL ?? '').trim()
+if (buildNumber && !(/^\d{1,5}$/.test(buildNumber) && Number(buildNumber) <= 65535)) throw new Error('PAPYRA_CLIPPER_BUILD must be a whole number up to 65535')
+if (label && !/^[0-9A-Za-z.-]{1,40}$/.test(label)) throw new Error('PAPYRA_CLIPPER_LABEL may hold letters, digits, dots and dashes only')
+const manifestVersion = buildNumber ? `${version}.${buildNumber}` : version
 
 const bundled = [
   ['@mozilla/readability', 'LICENSE.md'],
@@ -21,7 +26,7 @@ const base = {
   name: 'Papyra Web Clipper',
   short_name: 'Papyra Clipper',
   description: 'Save pages, selections and bookmarks to your own Papyra server.',
-  version,
+  version: manifestVersion,
   icons: { 16: 'icons/16.png', 32: 'icons/32.png', 48: 'icons/48.png', 128: 'icons/128.png' },
   action: { default_title: 'Clip to Papyra', default_popup: 'popup.html', default_icon: { 16: 'icons/16.png', 32: 'icons/32.png' } },
   options_ui: { page: 'options.html', open_in_tab: true },
@@ -31,7 +36,12 @@ const base = {
 }
 
 const targets = {
-  chrome: { ...base, minimum_chrome_version: '116', background: { service_worker: 'background.js' } },
+  chrome: {
+    ...base,
+    ...(label ? { version_name: `${version}-${label}` } : {}),
+    minimum_chrome_version: '116',
+    background: { service_worker: 'background.js' },
+  },
   firefox: {
     ...base,
     background: { scripts: ['background.js'] },
@@ -67,4 +77,4 @@ for (const [target, manifest] of Object.entries(targets)) {
   await writeFile(resolve(out, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`)
   await writeFile(resolve(out, 'licenses.txt'), licences)
 }
-console.log(`built clipper ${version}: dist/chrome, dist/firefox`)
+console.log(`built clipper ${manifestVersion}${label ? ` (${label})` : ''}: dist/chrome, dist/firefox`)

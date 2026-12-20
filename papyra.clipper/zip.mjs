@@ -5,6 +5,7 @@ import { crc32, deflateRawSync } from 'node:zlib'
 const here = import.meta.dirname
 const root = resolve(here, '..')
 const version = (await readFile(resolve(root, 'VERSION'), 'utf8')).trim()
+const label = (process.env.PAPYRA_CLIPPER_LABEL ?? '').trim()
 const out = resolve(here, 'dist', 'zips')
 
 const DATE = ((2026 - 1980) << 9) | (1 << 5) | 1
@@ -97,7 +98,7 @@ const bundles = {
   source: await source(),
 }
 for (const [kind, entries] of Object.entries(bundles)) {
-  const file = resolve(out, `papyra-clipper-v${version}-${kind}.zip`)
+  const file = resolve(out, `papyra-clipper-v${version}${label ? `-${label}` : ''}-${kind}.zip`)
   await writeFile(file, archive(entries))
   console.log(`${file} (${entries.length} files)`)
 }

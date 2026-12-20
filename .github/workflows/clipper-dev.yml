@@ -1,0 +1,69 @@
+name: Clipper Dev Build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: clipper-dev
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build & upload
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/development'
+    steps:
+      - name: Checkout development
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup pnpm workspace
+        uses: ./.github/actions/setup-pnpm
+        with:
+          install-args: --filter papyra-clipper...
+
+      - name: Type-check, lint and test
+        working-directory: papyra.clipper
+        run: |
+          pnpm run typecheck
+          pnpm run lint
+          pnpm run test
+
+      - name: Build and zip
+        id: build
+        working-directory: papyra.clipper
+        env:
+          PAPYRA_CLIPPER_BUILD: ${{ github.run_number }}
+        run: |
+          SHORT=$(git rev-parse --short=7 HEAD)
+          export PAPYRA_CLIPPER_LABEL="dev.$SHORT"
+          pnpm run zip
+          echo "label=$PAPYRA_CLIPPER_LABEL" >> "$GITHUB_OUTPUT"
+          echo "version=$(jq -r .version dist/chrome/manifest.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the zips
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: papyra-clipper-dev-${{ steps.build.outputs.label }}
+          path: papyra.clipper/dist/zips/*.zip
+          retention-days: 14
+
+      - name: Summary
+        env:
+          LABEL: ${{ steps.build.outputs.label }}
+          VERSION: ${{ steps.build.outputs.version }}
+        run: |
+          {
+            echo "### Clipper dev build"
+            echo ""
+            echo "Chrome, Edge and Brave list it as \`$VERSION\`, named \`$(tr -d '[:space:]' < VERSION)-$LABEL\`."
+            echo ""
+            echo "Download the artifact **papyra-clipper-dev-$LABEL** below, unzip it, then:"
+            echo ""
+            echo "- Chrome, Edge, Brave: unzip \`…-chrome.zip\` into a folder, open \`chrome://extensions\`, turn on Developer mode, choose **Load unpacked**. An older copy is replaced by choosing the reload arrow after you put the new files in the same folder."
+            echo "- Firefox: \`about:debugging\` → This Firefox → **Load Temporary Add-on** and pick \`…-firefox.zip\`."
+            echo ""
+            echo "Connect it to a server running the dev image (\`PAPYRA_TAG=dev\`) or any other Papyra. Nothing here is published to a store, a release or git."
+          } >> "$GITHUB_STEP_SUMMARY"
