@@ -44,11 +44,11 @@ import { insertTodoEmbed, insertTranscript, insertWikilink } from '../../lib/jou
 import { placeCaretNear } from '../../lib/nearestCaret';
 import { createJournalSlashCommands } from '../../lib/journalSlash';
 import { canRecordVoice } from '../../lib/journalVoice';
-import { refreshMediaLimits } from '../../lib/mediaLimits';
+import { useVoice } from '../../hooks/useVoice';
+import VoiceButtons from '../VoiceButtons';
+import VoicePanel from '../VoicePanel';
 import VoiceTranscripts from '../VoiceTranscripts';
-import { useAuth } from '../../hooks/useAuth';
 import TodoPicker from './TodoPicker';
-import VoiceRecorder from './VoiceRecorder';
 import PhotoStrip from './PhotoStrip';
 import './EntrySheet.css';
 
@@ -97,7 +97,6 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const touch = useTouchDevice();
-  const isAdmin = useAuth().user?.role === 'Admin';
   const { focus, enter: enterFocus, exit: exitFocus } = useFocus();
   const todayQuery = useJournalToday();
   const prefs = todayQuery.data?.settings;
@@ -113,10 +112,7 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
   const historyOpen = useRef(false);
 
   const [pickingTodo, setPickingTodo] = useState(false);
-  // A voice note being made: how to put the finished file in the page, given by whatever started it.
-  const [voice, setVoice] = useState<{ upload: (file: File) => Promise<void> } | null>(null);
-  const [transcribes, setTranscribes] = useState(false);
-  const [notWrittenOut, setNotWrittenOut] = useState(false);
+  const { voice, record: startVoice, dictate: startDictation, close: closeVoice } = useVoice();
   const [unlocked, setUnlocked] = useState(false);
   const locked = !!entry?.locked && !unlocked;
   const readOnly = !!entry && (entry.future || entry.trashed);
@@ -127,7 +123,6 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
   const toolbarScope = `${date}|${alwaysShowToolbar}`;
   const toolbarShown = toolbarOverride?.scope === toolbarScope ? toolbarOverride.shown : alwaysShowToolbar;
   const canRecord = useMemo(() => canRecordVoice(), []);
-  const startVoice = useCallback((upload: (file: File) => Promise<void>) => setVoice({ upload }), []);
   const toolbarItems = useMemo(
     () => createJournalToolbarItems({ recordVoice: canRecord ? startVoice : undefined }),
     [canRecord, startVoice],
@@ -160,8 +155,9 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
   const slashCommands = useMemo(
     () => createJournalSlashCommands({
       day: date, setMood, pickTodo: () => setPickingTodo(true), recordVoice: canRecord ? startVoice : undefined,
+      dictate: canRecord ? startDictation : undefined,
     }),
-    [date, setMood, canRecord, startVoice],
+    [date, setMood, canRecord, startVoice, startDictation],
   );
   // Through a spread, so this builds against a luthor that predates this prop (it then ignores it).
   const journalEditorProps = useMemo(
@@ -333,22 +329,6 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
     const t = setTimeout(() => { const md = readDraft(); setWords(countWords(md)); setDraft(md); }, 400);
     return () => clearTimeout(t);
   }, [session.status, initialBody, editorKey, readDraft]);
-
-  // ── Voice notes ─────────────────────────────────────────────────────────────
-  useEffect(() => {
-    if (!voice) return;
-    let alive = true;
-    void refreshMediaLimits().then((table) => {
-      if (!alive) return;
-      setTranscribes(!!table?.transcription);
-      setNotWrittenOut(!!table && !(table.writesOut ?? table.transcription));
-    });
-    return () => { alive = false; };
-  }, [voice]);
-
-  const addRecording = useCallback(async (file: File) => {
-    await voice?.upload(file);
-  }, [voice]);
 
   const addTranscript = useCallback((name: string, text: string) => {
     const editor = getLiveEditor();
@@ -569,14 +549,17 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
       {!locked && !history && <GhostCards noteId={`journal-${date}`} />}
 
       {voice && !locked && !history && !readOnly && (
-        <VoiceRecorder day={date} transcribe={transcribes} notWrittenOut={notWrittenOut} canSetUp={isAdmin}
-          onFile={addRecording} onClose={() => { setVoice(null); getLiveEditor()?.focus(); }} />
+        <VoicePanel voice={voice} editor={lexicalEditor} day={date} sealed={!!entry?.locked}
+          onClose={() => { closeVoice(); getLiveEditor()?.focus(); }} />
       )}
 
       {!locked && !history && <PhotoStrip markdown={draft} root={() => lexicalEditor?.getRootElement() ?? null} />}
 
       <footer className="journal-sheet__foot">
         <div className="journal-sheet__foot-left">
+          {!locked && !history && !readOnly && (
+            <VoiceButtons disabled={!lexicalEditor} onDictate={startDictation} onRecord={startVoice} />
+          )}
           {words !== null && !locked && (
             <span className="journal-sheet__words">{words} {words === 1 ? 'word' : 'words'}</span>
           )}

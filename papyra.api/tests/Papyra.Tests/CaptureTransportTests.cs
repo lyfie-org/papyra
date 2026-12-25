@@ -156,7 +156,7 @@ public sealed class CaptureTransportTests : IAsyncLifetime
         s.RemoveAll<TelegramApi>();
         s.AddSingleton(sp => new TelegramApi(sp.GetRequiredService<OutboundPolicy>()) { BaseUrl = _url });
         foreach (var poller in s.Where(d => d.ImplementationType == typeof(TelegramPoller)).ToList()) s.Remove(poller);
-    });
+    }, settings: new Dictionary<string, string> { [Papyra.Api.Storage.Speech.SpeechSettings.ExternalFeatureKey] = "true" });
 
     private async Task SetUpServices(App app)
     {

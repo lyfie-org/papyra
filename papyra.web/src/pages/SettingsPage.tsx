@@ -17,6 +17,8 @@ import {
 } from '../hooks/useInstanceConfig';
 import ChannelCards from '../components/ChannelCards';
 import VoiceAdminPanel from '../components/VoiceAdminPanel';
+import InfoButton from '../components/InfoButton';
+import { HELP_TOPICS } from '../lib/helpTopics';
 import ChannelsAdminPanel from '../components/ChannelsAdminPanel';
 import NotificationSettings from '../components/NotificationSettings';
 import UsersPanel from './ManageUsersPage';
@@ -212,6 +214,9 @@ export default function SettingsPage() {
         </div>
 
         <div className="settings__content">
+          {HELP_TOPICS[tab] && (
+            <div className="settings__help"><InfoButton key={tab} topic={HELP_TOPICS[tab]} /></div>
+          )}
           {tab === 'profile' && <ProfileTab user={user} />}
           {tab === 'appearance' && <AppearanceTab />}
           {tab === 'journal' && <JournalSettingsPanel />}

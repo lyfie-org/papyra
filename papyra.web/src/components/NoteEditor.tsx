@@ -39,6 +39,9 @@ import { useFocus } from '../hooks/useFocus';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useAlwaysShowEditorToolbar } from '../hooks/useEditorToolbar';
 import VoiceTranscripts from './VoiceTranscripts';
+import VoiceButtons from './VoiceButtons';
+import VoicePanel from './VoicePanel';
+import { useVoice } from '../hooks/useVoice';
 import './NoteEditor.css';
 import { editedLabel, fullStamp, useMinuteTick, useTimeZone } from '../lib/timeZone';
 import LinkCards from './LinkCards';
@@ -175,6 +178,7 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
   // once, as a toast.
   // Papyra's own toolbar items (icons, grouping and inserts are ours; luthor
   // supplies the controls).
+  const { voice, record, dictate, close: closeVoice } = useVoice();
   const toolbarItems = useMemo(() => createToolbarItems(), []);
   // The live Lexical editor, for tools that work on it from outside luthor.
   const [lexicalEditor, setLexicalEditor] = useState<LexicalEditor | null>(null);
@@ -1114,6 +1118,12 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
       {/* Outside the scroll area, so "Drop to attach" covers the whole sheet. */}
       {!isLocked && !history && <MediaDropZone editor={lexicalEditor} sheetRef={sheetRef} />}
       {!isLocked && !history && <VoiceTranscripts editor={lexicalEditor} />}
+      {!isLocked && !history && (
+        <div className="note-editor__voice">
+          {voice && <VoicePanel voice={voice} editor={lexicalEditor} day={today} sealed={!!note.secure} onClose={closeVoice} />}
+          <VoiceButtons disabled={!lexicalEditor} onDictate={dictate} onRecord={record} />
+        </div>
+      )}
       {!isLocked && !history && <DueMenu editor={lexicalEditor} today={today} />}
 
       {/* Actions and save state sit under the note body, outside the scroll

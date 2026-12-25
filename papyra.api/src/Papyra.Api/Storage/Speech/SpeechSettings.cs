@@ -30,9 +30,20 @@ public sealed record ExternalEndpoint(string Url, string? Key, string Model)
     public override string ToString() => $"transcription endpoint at {Host}";
 }
 
-public sealed class SpeechSettings(InstanceConfigStore config)
+public sealed class SpeechSettings(InstanceConfigStore config, IConfiguration app)
 {
-    public string Engine => SpeechEngines.Parse(config.Get(SpeechKeys.Engine)) ?? SpeechEngines.Local;
+    public const string ExternalFeatureKey = "Features:ExternalTranscription";
+
+    public bool ExternalAvailable => app.GetValue<bool>(ExternalFeatureKey);
+
+    public string Engine
+    {
+        get
+        {
+            var engine = SpeechEngines.Parse(config.Get(SpeechKeys.Engine)) ?? SpeechEngines.Local;
+            return engine == SpeechEngines.External && !ExternalAvailable ? SpeechEngines.Off : engine;
+        }
+    }
 
     public ExternalEndpoint? External =>
         config.Get(SpeechKeys.Url) is { Length: > 0 } url && Uri.TryCreate(url, UriKind.Absolute, out _)

@@ -60,6 +60,7 @@ export interface SpeechAdmin {
   engine: SpeechEngine;
   url: string;
   hasKey: boolean;
+  externalAvailable: boolean;
   model: string;
   metered: boolean;
   capMinutes: number;

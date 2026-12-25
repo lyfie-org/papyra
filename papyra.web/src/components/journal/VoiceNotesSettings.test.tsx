@@ -44,9 +44,9 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 describe('VoiceNotesSettings', () => {
   it('with the server’s own engine, is on by default and can be turned off', async () => {
     mount();
-    const write = await screen.findByRole('switch', { name: /Write out my voice notes/ }) as HTMLInputElement;
+    const write = await screen.findByRole('switch', { name: /Write a copy of my voice notes/ }) as HTMLInputElement;
     expect(write.checked).toBe(true);
-    expect(screen.getByText('Recordings and transcripts never leave your server.')).toBeTruthy();
+    expect(screen.getByText('What you say never leaves your server.')).toBeTruthy();
     expect(screen.queryByRole('link')).toBeNull();
     fireEvent.click(screen.getByRole('switch', { name: 'Add the words to my journal day automatically' }));
     await waitFor(() => expect(puts).toEqual([{ addAutomatically: true }]));
@@ -57,7 +57,7 @@ describe('VoiceNotesSettings', () => {
   it('with an external service, names where recordings go and sends that name when you agree', async () => {
     current = { ...base, engine: 'external', host: 'api.openai.com', state: 'off', mine: { writeOut: false, addAutomatically: false }, usage: { usedMinutes: 12, capMinutes: 60 } };
     mount();
-    const write = await screen.findByRole('switch', { name: /Write out my voice notes/ }) as HTMLInputElement;
+    const write = await screen.findByRole('switch', { name: /Write a copy of my voice notes/ }) as HTMLInputElement;
     expect(write.checked).toBe(false);
     expect(screen.getByText('Recordings are sent to api.openai.com to be written out.')).toBeTruthy();
     expect(screen.getByText('12 of 60 minutes used this month.')).toBeTruthy();
@@ -71,7 +71,7 @@ describe('VoiceNotesSettings', () => {
     mount();
     expect(await screen.findByText('Voice notes aren’t written out on this server.')).toBeTruthy();
     expect(screen.queryByRole('switch')).toBeNull();
-    expect(screen.getByRole('link', { name: 'Set up in Administration → Voice notes' }).getAttribute('href')).toBe('/settings?tab=voice');
+    expect(screen.getByRole('link', { name: 'Open settings' }).getAttribute('href')).toBe('/settings?tab=voice');
     cleanup();
     current = { ...base, state: 'off' };
     journalOn = false;

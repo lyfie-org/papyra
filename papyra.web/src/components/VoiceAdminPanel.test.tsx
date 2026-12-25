@@ -13,7 +13,7 @@ const base: Transcription = {
   state: 'off', model: null, active: null, done: 0, total: 0, error: null, managedByConfig: false, canManage: true,
   models: [{ id: 'base.en', bytes: 147_964_211 }, { id: 'tiny.en', bytes: 77_704_715 }],
 };
-const blank: SpeechAdmin = { engine: 'local', url: '', hasKey: false, model: '', metered: false, capMinutes: 0 };
+const blank: SpeechAdmin = { engine: 'local', url: '', hasKey: false, model: '', metered: false, capMinutes: 0, externalAvailable: false };
 
 let current: Transcription;
 let admin: SpeechAdmin;
@@ -54,32 +54,32 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 describe('VoiceAdminPanel, on this server', () => {
   it('downloads the chosen model, shows how far it is, and can be stopped', async () => {
     mount();
-    expect(await screen.findByText('Not set up')).toBeTruthy();
-    expect(screen.getByText('Recordings and transcripts never leave your server.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Set up' }));
-    const select = screen.getByLabelText('Model') as HTMLSelectElement;
+    expect(await screen.findByText('Off')).toBeTruthy();
+    expect(screen.getByText('What you say never leaves your server.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Turn on' }));
+    const select = screen.getByLabelText('Which languages do you speak?') as HTMLSelectElement;
     expect(Array.from(select.options).map(o => o.textContent)).toEqual(
-      ['English, standard (148 MB)', 'English, fast (78 MB), for small computers']);
+      ['English (148 MB), recommended', 'English, for a small computer (78 MB)']);
     fireEvent.change(select, { target: { value: 'tiny.en' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Download and turn on' }));
 
     expect(await screen.findByText('Downloading… 0%')).toBeTruthy();
     current = { ...current, done: 45 };
     expect(await screen.findByText('Downloading… 45%')).toBeTruthy();
     expect((screen.getByRole('progressbar') as HTMLProgressElement).value).toBe(45);
     fireEvent.click(screen.getByRole('button', { name: 'Cancel download' }));
-    expect(await screen.findByText('Not set up')).toBeTruthy();
+    expect(await screen.findByText('Off')).toBeTruthy();
     expect(sent('DELETE', '/api/transcription/download')).toHaveLength(1);
   });
 
   it('when on, names the model and can remove it', async () => {
     current = { ...base, state: 'ready', model: 'base.en', active: 'base.en' };
     mount();
-    expect(await screen.findByText('On, using English, standard (148 MB)')).toBeTruthy();
+    expect(await screen.findByText('On · English (148 MB), recommended')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Change' }));
-    expect((screen.getByRole('button', { name: 'Download' }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Remove model' }));
-    expect(await screen.findByText('Not set up')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Download and turn on' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Turn off and delete' }));
+    expect(await screen.findByText('Off')).toBeTruthy();
   });
 
   it('leaves a model set by configuration alone, and says why a download failed', async () => {
@@ -93,14 +93,28 @@ describe('VoiceAdminPanel, on this server', () => {
     expect(await screen.findByText('There isn’t enough free space on the server.')).toBeTruthy();
   });
 
+  it('offers no other service, and turns back on where it was switched off', async () => {
+    admin = { ...blank, engine: 'off' };
+    current = { ...base, state: 'ready', model: 'base.en', active: 'base.en' };
+    mount();
+    expect(await screen.findByText('Off')).toBeTruthy();
+    expect(screen.queryByRole('radio')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Turn on' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Turn on' }).at(-1)!);
+    await waitFor(() => expect(sent('PUT', '/api/admin/transcription')).toEqual([{ engine: 'local' }]));
+    expect(sent('POST', '/api/transcription/download')).toHaveLength(0);
+  });
+});
+
+describe('VoiceAdminPanel, external service', () => {
+  beforeEach(() => { admin = { ...blank, externalAvailable: true }; });
+
   it('can be switched off', async () => {
     mount();
     fireEvent.click(await screen.findByRole('radio', { name: 'Off' }));
     await waitFor(() => expect(sent('PUT', '/api/admin/transcription')).toEqual([{ engine: 'off' }]));
   });
-});
 
-describe('VoiceAdminPanel, external service', () => {
   it('switches over only once the service is filled in, with a cap only if it charges', async () => {
     mount();
     fireEvent.click(await screen.findByRole('radio', { name: 'An external service' }));
@@ -121,7 +135,7 @@ describe('VoiceAdminPanel, external service', () => {
   });
 
   it('keeps the saved key unless a new one is typed, and reports the test', async () => {
-    admin = { engine: 'external', url: 'https://x.test/v1', hasKey: true, model: 'm', metered: false, capMinutes: 0 };
+    admin = { ...blank, engine: 'external', url: 'https://x.test/v1', hasKey: true, model: 'm', externalAvailable: true };
     mount();
     fireEvent.click(await screen.findByRole('button', { name: 'Change' }));
     expect((screen.getByLabelText('API key') as HTMLInputElement).placeholder).toBe('Leave empty to keep the saved key');

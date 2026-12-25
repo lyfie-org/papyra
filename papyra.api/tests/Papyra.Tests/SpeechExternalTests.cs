@@ -63,7 +63,7 @@ public sealed class SpeechExternalTests : IAsyncLifetime
         s.RemoveAll<OutboundPolicy>();
         s.AddSingleton(sp => new OutboundPolicy(sp.GetRequiredService<InstanceConfigStore>(), allowLoopback: true));
         CaptureTransportTests.WithoutNotificationDelivery(s);
-    });
+    }, settings: new Dictionary<string, string> { [SpeechSettings.ExternalFeatureKey] = "true" });
 
     private Task<HttpResponseMessage> Admin(App app, object body) => app.Client.PutAsJsonAsync("/api/admin/transcription", body);
 

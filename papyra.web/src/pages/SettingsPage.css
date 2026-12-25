@@ -1196,3 +1196,9 @@
   letter-spacing: 0.02em;
   vertical-align: middle;
 }
+
+.settings__help {
+  display: flex;
+  justify-content: flex-end;
+  margin: -0.6rem -0.6rem var(--space-1) 0;
+}

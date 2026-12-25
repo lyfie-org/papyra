@@ -664,6 +664,11 @@ builder.Services.AddRateLimiter(options =>
                 QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
             }));
 
+    options.AddPolicy(TranscriptionEndpoints.DictateRateLimit, ctx =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            ctx.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = 120, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+
     // "Send a test" to a chat service: a request to a third party each time, so a few per minute per account.
     options.AddPolicy(ChannelEndpoints.TestRateLimit, ctx =>
         RateLimitPartition.GetFixedWindowLimiter(

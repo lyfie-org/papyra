@@ -108,20 +108,29 @@ editing a compose file and restarting a container:
 
 ## Voice notes
 
-Papyra can write out what is said in a recording. Nothing is written out until an
-administrator sets it up under *Administration → Voice notes*, where there are three
-choices: **Off**, **On this server, with a downloaded model**, or **An external service**.
+Papyra can turn talking into text, two ways:
 
-In a note, the words are added at the end as a quote. In the [journal](/docs/journal/#photos-and-voice-notes),
-a label under the recording shows them and you add them to the day when you want. A
-voice message sent to your bot gets them directly under it. Recordings in locked notes
-and locked days are never written out, and words written out before you locked something
-are [sealed with it](/docs/security/#what-papyra-does-not-claim).
+- **Speak to type.** Choose it under a note or a journal day, talk, and the words are typed
+  where your cursor is each time you pause. No recording is kept.
+- **Voice note.** A recording stays in the note or day, with a written copy of what was said.
 
-### On this server
+Both need voice to text to be turned on once, by an administrator, under
+*Administration → Voice notes*. It runs on your own server: what you say is not sent
+anywhere else. Without it you can still record voice notes; they just aren't written out.
 
-Choose **Set up**, pick a model and choose **Download**. Recordings and their words stay
-on your server.
+The browser only allows the microphone over `https` (or on `localhost`), so the two buttons
+are hidden on a plain `http` address. See [HTTPS](/docs/https/).
+
+In a note, a voice note's words are added at the end as a quote. In the
+[journal](/docs/journal/#photos-and-voice-notes), a label under the recording shows them and
+you add them to the day when you want. A voice message sent to your bot gets them directly
+under it. Recordings in locked notes and locked days are never written out (speak to type
+still works there), and words written out before you locked something are
+[sealed with it](/docs/security/#what-papyra-does-not-claim).
+
+### Turning it on
+
+Choose **Turn on**, pick the languages you speak and choose **Download and turn on**.
 
 | Model | Download | Choose it for |
 | --- | --- | --- |
@@ -133,50 +142,33 @@ on your server.
 The download is made once, from Hugging Face. It picks up where it stopped, is checked
 against a known checksum, and is tried out before it is used. It is kept in
 `/data/.papyra/models/`, and needs about 100 MB of free space beyond its own size.
-Changing the model replaces it; **Remove model** deletes it.
+Choosing other languages replaces it; **Turn off and delete** removes it.
 
 On a **Raspberry Pi** (with a 64-bit system) or another small computer, start with a
-*fast* model. Recordings are written out one at a time in the background, so a slow
+*small computer* model. Recordings are written out one at a time in the background, so a slow
 machine means the words arrive later, not that you wait to record.
 
-This engine reads WAV, which is what the journal's recorder saves while voice notes are
-on (about 2 MB a minute), and the Ogg/Opus voice messages that chat apps send. Other
-audio, such as an MP3 or M4A you attach, is only written out by an external service.
+It reads WAV, which is what Papyra's recorder saves while voice to text is on (about 2 MB a
+minute), and the Ogg/Opus voice messages that chat apps send. Other audio, such as an MP3
+or M4A you attach, is kept but not written out.
 
 Recordings you already had show a **Write out** button. WAV recordings you don't press it
 for are written out after the server next restarts.
-
-### An external service
-
-Any service that offers an OpenAI-compatible `/audio/transcriptions` endpoint, hosted or
-on your own network. Enter its address (for example `https://api.openai.com/v1`), a model
-name and, if it needs one, an API key, which is stored sealed and never shown again.
-**Test with a 2-second clip** sends a short silent recording to check the three.
-
-A service on your own network has to be allowed: choose **Allow … and save** when Papyra
-offers. A plain `http://` address works only for a host on that list.
-
-**Each person decides for themselves.** Nothing of theirs is sent until they turn on
-**Write out my voice notes** under *Settings → Journal*, where the service is named. If
-you change to a service at a different address, everyone is asked again. Recordings made
-before someone agreed are not sent by themselves; each has a **Write out** button.
-
-If the service charges by the minute, tick that and set **Minutes per person each month**.
-Months follow each person's time zone, each person sees what they have used, and once the
-limit is reached new recordings are kept but not written out. Empty means no limit.
 
 ### What each person can change
 
 Under *Settings → Journal → Voice notes*:
 
-- **Write out my voice notes.** On to begin with for the engine on your server, off for an
-  external service.
+- **Write a copy of my voice notes.** On to begin with.
 - **Add the words to my journal day automatically.** Off to begin with.
+
+Neither changes speak to type, which only runs when you choose it.
 
 ### A model file of your own
 
-`PAPYRA_WHISPER_MODEL_PATH` points the engine on this server at a whisper.cpp (`ggml`)
-model file you supply. The app then offers no download.
+For a server with no internet access, or to use a model other than the four offered,
+`PAPYRA_WHISPER_MODEL_PATH` points Papyra at a whisper.cpp (`ggml`) model file you supply.
+The app then offers no download.
 
 `PAPYRA_WHISPER_MODEL_URL` keeps the download in the app but fetches it from your own
 mirror, which may be on your network. Papyra asks it for the file by name

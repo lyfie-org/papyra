@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Papyra.Api.Data;
 using Papyra.Api.Models;
@@ -83,6 +84,24 @@ public sealed class AudioTranscriptionService : IMediaJobHandler, IDisposable
 
     public bool ReadsLockedMedia => false;
 
+    public bool Dictates => _settings.Engine == SpeechEngines.Local && _speech.ModelPath is not null;
+
+    public async Task<string> DictateAsync(Stream wav, CancellationToken ct) =>
+        CleanDictation(await LocalAsync(wav, ct));
+
+    internal static bool IsWav(Stream audio)
+    {
+        if (audio.Length < 44) return false;
+        Span<byte> head = stackalloc byte[12];
+        audio.Position = 0;
+        audio.ReadExactly(head);
+        return head[..4].SequenceEqual("RIFF"u8) && head[8..].SequenceEqual("WAVE"u8);
+    }
+
+    private static readonly Regex NoiseMarker = new(@"\[[^\]\[]*\]|\*[^*]*\*|^\s*\([^()]*\)\s*$", RegexOptions.Compiled);
+
+    internal static string CleanDictation(string text) => OneLine(NoiseMarker.Replace(text, " "));
+
     private static bool IsOpus(string fileName) =>
         Path.GetExtension(fileName).ToLowerInvariant() is ".opus" or ".ogg";
 
@@ -131,11 +150,16 @@ public sealed class AudioTranscriptionService : IMediaJobHandler, IDisposable
 
     private async Task<string> LocalAsync(string mediaPath, CancellationToken ct)
     {
+        await using var audio = OpenAsWav(mediaPath);
+        return await LocalAsync(audio, ct);
+    }
+
+    private async Task<string> LocalAsync(Stream audio, CancellationToken ct)
+    {
         await _gate.WaitAsync(ct); // Whisper is CPU-heavy: one at a time
         try
         {
             var factory = Factory() ?? throw new InvalidOperationException("Whisper model unavailable.");
-            await using var audio = OpenAsWav(mediaPath);
             using var processor = factory.CreateBuilder().WithLanguage("auto").Build();
             var sb = new StringBuilder();
             await foreach (var segment in processor.ProcessAsync(audio, ct))

@@ -29,6 +29,9 @@ import { useTodoToday } from '../hooks/useTodoToday';
 import DueMenu from './DueMenu';
 import { useExitBlockShortcut } from '../hooks/useExitBlockShortcut';
 import { PAPYRA_EDITOR_FEATURES, PAPYRA_EDITOR_THEME, PAPYRA_TOOLBAR_LAYOUT, createToolbarItems } from '../lib/editorToolbar';
+import VoiceButtons from './VoiceButtons';
+import VoicePanel from './VoicePanel';
+import { useVoice } from '../hooks/useVoice';
 import { useAlwaysShowEditorToolbar } from '../hooks/useEditorToolbar';
 import { createMediaUploader, searchUsers, uploadErrorMessage } from '../lib/papyraEditorAdapter';
 import { checkMediaFile, loadMediaLimits } from '../lib/mediaLimits';
@@ -136,6 +139,8 @@ export default function SharedNoteView({
   const editable = canEdit || liveEdit;
   const signedIn = !!collab;
   const canUpload = editable && !!uploadUrl;
+  const { voice, record, dictate, close: closeVoice } = useVoice();
+  useEffect(() => closeVoice, [mediaBase, closeVoice]);
 
   // The host seam: media resolves through the share endpoint, and an editor's
   // uploads go through it too. Rebuilt only when what the viewer may do
@@ -485,9 +490,15 @@ export default function SharedNoteView({
       />
       )}
       {editable && <DueMenu editor={lexical} today={today} />}
-      {((comments.data && collab) || onClose || actions) && (
+      {voice && editable && signedIn && (
+        <div className="note-editor__voice">
+          <VoicePanel voice={voice} editor={lexical} day={today} onClose={closeVoice} />
+        </div>
+      )}
+      {((comments.data && collab) || onClose || actions || (canUpload && signedIn)) && (
         <footer className="shared-note__footer">
           {actions && <div className="shared-note__actions">{actions}</div>}
+          {canUpload && signedIn && <VoiceButtons disabled={!lexical} onDictate={dictate} onRecord={record} />}
           {comments.data && collab && (
             <CommentsButton count={comments.data.threads.filter(t => !t.resolved).length} pressed={commentsPanel}
               onClick={() => setCommentsPanel(o => !o)} />

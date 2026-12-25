@@ -17,7 +17,11 @@ const ERRORS: Record<SpeechError, MessageKey> = {
   disk_space: 'speech.error.diskSpace', load_failed: 'speech.error.loadFailed', missing_file: 'speech.error.missingFile',
 };
 
-export default function SpeechModelRow({ speech }: { speech: Transcription }) {
+export default function SpeechModelRow({ speech, engineOff, turnOn }: {
+  speech: Transcription;
+  engineOff?: boolean;
+  turnOn?: () => Promise<unknown>;
+}) {
   const t = useT();
   const start = useStartSpeechDownload();
   const cancel = useCancelSpeechDownload();
@@ -29,15 +33,26 @@ export default function SpeechModelRow({ speech }: { speech: Transcription }) {
     return MODELS[id] ? t(MODELS[id], { size: Math.round(bytes / 1_000_000) }) : id;
   };
   const percent = speech.total > 0 ? Math.min(100, Math.floor((speech.done / speech.total) * 100)) : 0;
+  const on = speech.state === 'ready' && !engineOff;
   const value = speech.state === 'downloading' ? t('speech.downloading', { percent })
     : speech.state === 'checking' ? t('speech.checking')
     : speech.state === 'error' ? t(ERRORS[speech.error ?? 'load_failed'])
-    : speech.state === 'ready' ? (speech.managedByConfig || !speech.active ? t('speech.readyManaged') : t('speech.ready', { model: label(speech.active) }))
+    : on ? (speech.managedByConfig || !speech.active ? t('speech.readyManaged') : t('speech.ready', { model: label(speech.active) }))
     : t('speech.off');
 
   const editable = speech.canManage && !speech.managedByConfig && speech.state !== 'downloading' && speech.state !== 'checking';
   const model = picked ?? speech.active ?? speech.model ?? speech.models[0]?.id ?? '';
   const failure = start.error ?? cancel.error ?? remove.error;
+  const downloaded = speech.state === 'ready' && model === speech.active;
+  const setUp = async (close: () => void) => {
+    try {
+      if (engineOff) await turnOn?.();
+    } catch {
+      return;
+    }
+    if (downloaded) close();
+    else start.mutate(model, { onSuccess: close });
+  };
 
   return (
     <>
@@ -45,7 +60,7 @@ export default function SpeechModelRow({ speech }: { speech: Transcription }) {
         label={t('speech.row')}
         value={<span role="status">{value}</span>}
         hint={t('speech.hint')}
-        action={speech.state === 'ready' ? t('speech.change') : t('speech.setUp')}
+        action={on ? t('speech.change') : t('speech.setUp')}
       >
         {editable ? (close) => (
           <div className="settings__form">
@@ -57,9 +72,9 @@ export default function SpeechModelRow({ speech }: { speech: Transcription }) {
             <p className="setting-row__hint">{t('speech.source')}</p>
             <div className="settings__form-actions">
               <BusyButton type="button" className="settings__btn" busy={start.isPending} busyLabel={t('speech.starting')}
-                disabled={speech.state === 'ready' && model === speech.active}
-                onClick={() => start.mutate(model, { onSuccess: close })}>
-                {t('speech.download')}
+                disabled={on && downloaded}
+                onClick={() => void setUp(close)}>
+                {downloaded && engineOff ? t('speech.setUp') : t('speech.download')}
               </BusyButton>
               {speech.active && (
                 <BusyButton type="button" className="settings__btn settings__btn--quiet" busy={remove.isPending} busyLabel={t('speech.removing')}

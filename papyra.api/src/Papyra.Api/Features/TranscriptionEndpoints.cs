@@ -13,10 +13,15 @@ public sealed record SpeechAdminWrite(
 
 public static class TranscriptionEndpoints
 {
+    public const string DictateRateLimit = "dictate";
+    public const int MaxDictationBytes = 2 * 1024 * 1024;
+
     public static void MapTranscription(this WebApplication app)
     {
         var group = app.MapGroup("/api/transcription").RequireAuthorization().WithTags("Transcription");
         group.MapGet("/", Get).WithSummary("Whether voice notes are written out, by what, and my own choices");
+        group.MapPost("/dictate", Dictate).WithSummary("Turn a short recording into words without keeping it")
+            .RequireRateLimiting(DictateRateLimit);
         group.MapPut("/me", PutMine).WithSummary("Whether my recordings are written out, and added to the journal day");
 
         var admin = app.MapGroup("/api/admin/transcription").RequireAuthorization(p => p.RequireRole("Admin")).WithTags("Admin");
@@ -84,6 +89,30 @@ public static class TranscriptionEndpoints
         });
     }
 
+    private static async Task<IResult> Dictate(
+        HttpRequest request, ClaimsPrincipal user, SpeechSettings settings, AudioTranscriptionService transcription,
+        CancellationToken ct)
+    {
+        if (IsApiKey(user)) return Results.Json(new { error = "Use the app, not an API key." }, statusCode: StatusCodes.Status403Forbidden);
+        await settings.EnsureLoadedAsync(ct);
+        if (!transcription.Dictates)
+            return Results.Conflict(new { code = "unavailable", error = "Voice to text isn't set up on this server." });
+
+        using var audio = new MemoryStream();
+        var chunk = new byte[64 * 1024];
+        int read;
+        while ((read = await request.Body.ReadAsync(chunk, ct)) > 0)
+        {
+            if (audio.Length + read > MaxDictationBytes)
+                return Results.Json(new { error = "That recording is too long." }, statusCode: StatusCodes.Status413PayloadTooLarge);
+            audio.Write(chunk, 0, read);
+        }
+        if (!AudioTranscriptionService.IsWav(audio)) return Results.BadRequest(new { error = "Send a WAV recording." });
+
+        audio.Position = 0;
+        return Results.Ok(new { text = await transcription.DictateAsync(audio, ct) });
+    }
+
     private static async Task<IResult> PutMine(
         SpeechMineWrite body, ClaimsPrincipal user, SpeechSettings settings, SpeechPrefsStore prefs, TimeProvider clock,
         CancellationToken ct)
@@ -116,6 +145,7 @@ public static class TranscriptionEndpoints
             engine = settings.Engine,
             url = config.GetOrEmpty(SpeechKeys.Url),
             hasKey = config.Has(SpeechKeys.Key),
+            externalAvailable = settings.ExternalAvailable,
             model = config.GetOrEmpty(SpeechKeys.Model),
             metered = settings.Metered,
             capMinutes = settings.CapMinutes,
@@ -154,6 +184,8 @@ public static class TranscriptionEndpoints
         SpeechAdminWrite body, SpeechSettings settings, InstanceConfigStore config, OutboundPolicy outbound, CancellationToken ct)
     {
         await config.EnsureLoadedAsync(ct);
+        if (!settings.ExternalAvailable && (body.Engine == SpeechEngines.External || body.Url is not null || body.Key is not null))
+            return Results.BadRequest(new { error = "External transcription services are switched off on this server." });
         var values = new Dictionary<string, string?>();
         if (body.Engine is not null)
         {
@@ -184,8 +216,10 @@ public static class TranscriptionEndpoints
     }
 
     private static async Task<IResult> AdminTest(
-        SpeechAdminWrite body, InstanceConfigStore config, OutboundPolicy outbound, ExternalTranscriber transcriber, CancellationToken ct)
+        SpeechAdminWrite body, SpeechSettings settings, InstanceConfigStore config, OutboundPolicy outbound,
+        ExternalTranscriber transcriber, CancellationToken ct)
     {
+        if (!settings.ExternalAvailable) return Results.NotFound();
         await config.EnsureLoadedAsync(ct);
         var url = (body.Url ?? config.GetOrEmpty(SpeechKeys.Url)).Trim().TrimEnd('/');
         var model = (body.Model ?? config.GetOrEmpty(SpeechKeys.Model)).Trim();

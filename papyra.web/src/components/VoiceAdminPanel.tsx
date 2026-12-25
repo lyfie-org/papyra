@@ -47,6 +47,9 @@ export default function VoiceAdminPanel() {
     <div className="settings__panel">
       <SettingGroup title={t('speech.engine.title')} id="speech-engine">
         <div className="setting-row">
+          <p className="setting-row__line setting-row__hint">{t('speech.intro')}</p>
+        </div>
+        {admin.data.externalAvailable && <div className="setting-row">
           <fieldset className="channel-tier speech-engines">
             <legend>{t('speech.engine.legend')}</legend>
             {(Object.keys(ENGINES) as SpeechEngine[]).map(option => (
@@ -56,8 +59,10 @@ export default function VoiceAdminPanel() {
               </label>
             ))}
           </fieldset>
-        </div>
-        {engine === 'local' && <SpeechModelRow speech={speech.data} />}
+        </div>}
+        {(engine === 'local' || !admin.data.externalAvailable) && (
+          <SpeechModelRow speech={speech.data} engineOff={engine === 'off'} turnOn={() => save.mutateAsync({ engine: 'local' })} />
+        )}
         {engine === 'external' && <External admin={admin.data} onSaved={() => setChosen(null)} />}
         {save.error && engine !== 'external' && <p className="settings__error" role="alert">{save.error.message}</p>}
       </SettingGroup>

@@ -63,7 +63,7 @@ public static class MediaEndpoints
         {
             http.Response.Headers.CacheControl = "no-cache";
             var uid = Uid(http.User);
-            return Results.Ok(MediaLimits.Describe(transcription.NeedsWav(uid), transcription.WritesOut(uid)));
+            return Results.Ok(MediaLimits.Describe(transcription.NeedsWav(uid), transcription.WritesOut(uid), transcription.Dictates));
         }).RequireAuthorization();
 
         app.MapMethods("/api/media/{filename}", GetOrHead, (string filename, HttpContext http, MediaReferences refs,

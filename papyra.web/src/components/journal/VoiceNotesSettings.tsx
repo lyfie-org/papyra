@@ -73,7 +73,13 @@ function Mine({ speech }: { speech: Transcription }) {
       )}
       {speech.canManage && (
         <div className="setting-row">
-          <p className="setting-row__hint"><Link to="/settings?tab=voice">{t('speech.mine.admin')}</Link></p>
+          <div className="setting-row__line">
+            <div className="setting-row__text">
+              <span className="setting-row__label">{t('speech.mine.server')}</span>
+              <span className="setting-row__hint">{t('speech.mine.serverHint')}</span>
+            </div>
+            <Link className="setting-row__action" to="/settings?tab=voice">{t('speech.mine.admin')}</Link>
+          </div>
         </div>
       )}
       {save.error && <p className="settings__error" role="alert">{save.error.message}</p>}

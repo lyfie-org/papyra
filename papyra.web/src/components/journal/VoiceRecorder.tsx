@@ -12,6 +12,7 @@ interface Props {
   /** Hand over a WAV the server can transcribe, rather than the compact original. */
   transcribe: boolean;
   notWrittenOut?: boolean;
+  sealed?: boolean;
   canSetUp?: boolean;
   /** Upload the finished file and put it in the page. */
   onFile: (file: File) => Promise<void>;
@@ -33,7 +34,7 @@ function whyNot(error: unknown): string {
  * the recording in the day like any attached file. Nothing leaves the device until Stop;
  * Cancel (or Esc) throws the take away.
  */
-export default function VoiceRecorder({ day, transcribe, notWrittenOut, canSetUp, onFile, onClose }: Props) {
+export default function VoiceRecorder({ day, transcribe, sealed, notWrittenOut, canSetUp, onFile, onClose }: Props) {
   const t = useT();
   const [phase, setPhase] = useState<Phase>('asking');
   const [seconds, setSeconds] = useState(0);
@@ -176,7 +177,8 @@ export default function VoiceRecorder({ day, transcribe, notWrittenOut, canSetUp
           </button>
         )}
       </span>
-      {notWrittenOut && (
+      {sealed && <p className="voice-recorder__note">{t('voice.sealed')}</p>}
+      {!sealed && notWrittenOut && (
         <p className="voice-recorder__note">
           {t('speech.recorder.off')}
           {canSetUp && <> <Link to="/settings?tab=voice">{t('speech.recorder.setUp')}</Link></>}
