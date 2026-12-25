@@ -31,10 +31,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setToasts(list => list.filter(t => t.id !== id));
   }, []);
 
-  const toast = useCallback((message: string, action?: ToastAction) => {
+  const toast = useCallback((message: string, action?: ToastAction, lifetimeMs = LIFETIME_MS) => {
     const id = nextId.current++;
     setToasts(list => [...list, { id, message, action }]);
-    window.setTimeout(() => dismiss(id), LIFETIME_MS);
+    window.setTimeout(() => dismiss(id), lifetimeMs);
   }, [dismiss]);
 
   const api = useMemo(() => ({ toast }), [toast]);

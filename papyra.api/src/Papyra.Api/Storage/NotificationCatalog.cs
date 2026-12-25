@@ -131,7 +131,7 @@ public static class NotificationCatalog
             "A nudge at the time you chose, if today's journal page is still blank."),
 
         new(TodoDueToday, "todo", "To-dos due today",
-            "A morning summary of the items on your to-do lists that are due today."),
+            "A morning summary of the items due today, on your to-do lists and on lists shared with you."),
         new(TodoOverdue, "todo", "Overdue to-dos",
             "Once, the day after an item's due date passes without it being ticked.", DefaultOn: false),
         new(TodoDueNow, "todo", "To-dos due now",

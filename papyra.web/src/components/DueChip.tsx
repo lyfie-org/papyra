@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Calendar, CalendarPlus, CalendarX } from 'lucide-react';
 import { addDays, isDay, type Day } from '../lib/journalDay';
 import { dueLens, parseDueInput } from '../lib/dueDate';
-import { dueWhen } from '../lib/dueText';
+import { dueExact, dueWhen } from '../lib/dueText';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useDismiss } from '../hooks/useDismiss';
 import { useT } from '../i18n/store';
@@ -52,6 +52,7 @@ export default function DueChip({ due, dueTime, today, item, disabled, onChange 
           aria-haspopup="dialog"
           aria-expanded={open}
           aria-label={t(overdue ? 'todo.due.chipOverdue' : 'todo.due.chip', { when, item })}
+          data-tooltip={dueExact(due, dueTime)}
           onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen((v) => !v); }}
         >
           {overdue ? <CalendarX size={12} aria-hidden="true" /> : <Calendar size={12} aria-hidden="true" />}

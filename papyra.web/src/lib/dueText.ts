@@ -1,6 +1,6 @@
 import type { useT } from '../i18n/store';
 import { dueWords, type DueWords } from './dueDate';
-import type { Day } from './journalDay';
+import { exactDate, type Day } from './journalDay';
 
 type Translate = ReturnType<typeof useT>;
 
@@ -16,4 +16,9 @@ export function dueText(words: DueWords, t: Translate): string {
 export function dueWhen(due: Day, time: string | null, today: Day, t: Translate): string {
   const day = dueText(dueWords(due, today), t);
   return time ? `${day} ${time}` : day;
+}
+
+export function dueExact(due: Day, time: string | null, locale?: string): string {
+  const day = exactDate(due, locale);
+  return time ? `${day}, ${time}` : day;
 }

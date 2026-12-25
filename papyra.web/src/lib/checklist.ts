@@ -128,6 +128,43 @@ export function setDueOnLine(markdown: string, line: number, due: string | null,
   return lines.join('\n');
 }
 
+export interface RemovedLine {
+  line: number;
+  raw: string;
+  before: string | null;
+  after: string | null;
+}
+
+function nearest(lines: string[], wanted: string, from: number): number {
+  let best = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i] === wanted && (best === -1 || Math.abs(i - from) < Math.abs(best - from))) best = i;
+  }
+  return best;
+}
+
+export function removeLine(markdown: string, line: number, raw: string): { body: string; removed: RemovedLine } | null {
+  const lines = markdown.split('\n');
+  const at = nearest(lines, raw, line);
+  if (at === -1) return null;
+  const removed: RemovedLine = { line: at, raw, before: lines[at - 1] ?? null, after: lines[at + 1] ?? null };
+  lines.splice(at, 1);
+  return { body: lines.join('\n'), removed };
+}
+
+export function restoreLine(markdown: string, removed: RemovedLine): string {
+  if (markdown === '') return removed.raw;
+  const lines = markdown.split('\n');
+  const before = removed.before === null ? -1 : nearest(lines, removed.before, removed.line - 1);
+  const after = removed.after === null ? -1 : nearest(lines, removed.after, removed.line);
+  let at = Math.min(removed.line, lines.length);
+  if (removed.before === null) at = 0;
+  else if (before !== -1) at = before + 1;
+  else if (after !== -1) at = after;
+  lines.splice(at, 0, removed.raw);
+  return lines.join('\n');
+}
+
 export function openCount(items: readonly ChecklistItem[]): number {
   return items.reduce((n, i) => n + (i.checked ? 0 : 1), 0);
 }

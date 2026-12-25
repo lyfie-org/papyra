@@ -8,6 +8,7 @@ export interface ConfirmRequest {
   cancelLabel?: string;
   /** Red treatment for anything unrecoverable. */
   destructive?: boolean;
+  remember?: { label: string; onRemember: () => void };
 }
 
 export type Ask = (request: ConfirmRequest) => Promise<boolean>;

@@ -271,20 +271,76 @@ public sealed class TodoReminderTests
         Assert.Empty(sink.Sent);
     });
 
-    [Fact]
-    public Task ASharedList_RemindsItsOwnerOnly() => WithAppAsync(async app =>
+    private static async Task<(HttpClient Client, int Id)> Grantee(App app, string username, string name)
     {
-        await Put(app.Client, "family", "Family", "- [ ] cake 📅 2026-11-20");
-        await app.Client.PostAsJsonAsync("/api/auth/users", new ProvisionRequest("bea", "Bea", "bea@x.y", "hunter2!", Role: "User"));
-        var bea = app.Factory.CreateClient();
-        await bea.LoginAsync("bea", "hunter2!");
-        await TestAuth.CompleteForcedPasswordChangeAsync(bea, "hunter2!");
-        var share = await app.Client.PostAsJsonAsync("/api/notes/family/shares",
-            new ShareWrite(Kind: "user", Access: "edit", GranteeUsername: "bea", ExpiresUtc: null, MaxViews: null));
-        Assert.Equal(HttpStatusCode.OK, share.StatusCode);
+        await app.Client.PostAsJsonAsync("/api/auth/users", new ProvisionRequest(username, name, $"{username}@x.y", "hunter2!", Role: "User"));
+        var client = app.Factory.CreateClient();
+        await client.LoginAsync(username, "hunter2!");
+        await TestAuth.CompleteForcedPasswordChangeAsync(client, "hunter2!");
+        var me = await Json(await client.GetAsync("/api/auth/me"));
+        return (client, me.GetProperty("id").GetInt32());
+    }
+
+    private static async Task Share(App app, string noteId, string username, string access = "edit", DateTime? expires = null)
+    {
+        var made = await app.Client.PostAsJsonAsync($"/api/notes/{noteId}/shares",
+            new ShareWrite(Kind: "user", Access: access, GranteeUsername: username, ExpiresUtc: expires, MaxViews: null));
+        Assert.Equal(HttpStatusCode.OK, made.StatusCode);
+    }
+
+    [Fact]
+    public Task ASharedList_RemindsEveryoneOnIt_EachSeparately() => WithAppAsync(async app =>
+    {
+        await Put(app.Client, "family", "Family", "- [ ] cake 📅 2026-11-20\n- [ ] candles 📅 2026-11-20 ⏰ 09:00");
+        await Put(app.Client, "private", "Private", "- [ ] surprise 📅 2026-11-20");
+        var bea = await Grantee(app, "bea", "Bea");
+        var cal = await Grantee(app, "cal", "Cal");
+        await Share(app, "family", "bea");
+        await Share(app, "family", "cal", access: "view");
 
         var (svc, sink) = Sweeper(app);
-        Assert.Equal(1, await svc.SweepAsync(Utc("2026-11-20T08:00:00Z"), default));
-        Assert.Equal(int.Parse(app.Uid), Assert.Single(sink.Sent).UserId);
+        Assert.Equal(3, await svc.SweepAsync(Utc("2026-11-20T08:00:00Z"), default));
+        var owner = sink.Sent.Single(s => s.UserId == int.Parse(app.Uid));
+        Assert.Equal("3 to-dos due today", owner.Subject);
+        Assert.DoesNotContain("shared by", owner.Body);
+        foreach (var id in new[] { bea.Id, cal.Id })
+        {
+            var mail = sink.Sent.Single(s => s.UserId == id);
+            Assert.Equal("2 to-dos due today", mail.Subject);
+            Assert.Contains("• cake — shared by ", mail.Body);
+            Assert.DoesNotContain("surprise", mail.Body);
+        }
+
+        Assert.Equal(3, await svc.SweepAsync(Utc("2026-11-20T09:00:00Z"), default));
+        Assert.Equal(0, await svc.SweepAsync(Utc("2026-11-20T09:01:00Z"), default));
+    });
+
+    [Fact]
+    public Task AShareThatIsOver_OrAListThatIsLockedOrTrashed_StopsReminding() => WithAppAsync(async app =>
+    {
+        await Put(app.Client, "gone", "Gone", "- [ ] gone 📅 2026-11-20");
+        await Put(app.Client, "ended", "Ended", "- [ ] ended 📅 2026-11-20");
+        var bea = await Grantee(app, "bea", "Bea");
+        await Share(app, "gone", "bea");
+        await Share(app, "ended", "bea", expires: new DateTime(2030, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        await app.Client.PostAsync("/api/notes/gone/trash", null);
+
+        var (svc, sink) = Sweeper(app);
+        await svc.SweepAsync(Utc("2030-06-01T08:00:00Z"), default);
+        Assert.DoesNotContain(sink.Sent, s => s.UserId == bea.Id);
+    });
+
+    [Fact]
+    public Task TheSameNoteIdInTwoVaults_IsRemindedForEach() => WithAppAsync(async app =>
+    {
+        await Put(app.Client, "shopping", "Shopping", "- [ ] milk 📅 2026-11-20 ⏰ 09:00");
+        var bea = await Grantee(app, "bea", "Bea");
+        await Put(bea.Client, "shopping", "Shopping", "- [ ] milk 📅 2026-11-20 ⏰ 09:00");
+        await Share(app, "shopping", "bea");
+
+        var (svc, sink) = Sweeper(app);
+        await svc.SweepAsync(Utc("2026-11-20T09:00:00Z"), default);
+        var nudge = sink.Sent.Single(s => s.UserId == bea.Id && s.EventId == NotificationCatalog.TodoDueNow);
+        Assert.Equal("2 to-dos are due now", nudge.Subject);
     });
 }

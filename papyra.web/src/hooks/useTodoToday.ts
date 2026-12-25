@@ -5,9 +5,10 @@ interface TodoTodayAnswer {
   today: Day;
 }
 
-export function useTodoToday(): Day {
+export function useTodoToday(enabled = true): Day {
   const { data } = useQuery<TodoTodayAnswer>({
     queryKey: ['todos', 'today'],
+    enabled,
     queryFn: async () => {
       const res = await fetch('/api/todos/due?limit=1');
       if (!res.ok) throw new Error(String(res.status));

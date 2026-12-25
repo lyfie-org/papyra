@@ -29,7 +29,7 @@ import { useAlwaysShowEditorToolbar } from '../../hooks/useEditorToolbar';
 import { useInPlaceWikilinks } from '../../hooks/useInPlaceWikilinks';
 import { useDueHighlights } from '../../hooks/useDueHighlights';
 import { useTodoToday } from '../../hooks/useTodoToday';
-import { useDueShortcut } from '../../hooks/useDueShortcut';
+import DueMenu from '../DueMenu';
 import { useReleaseSelectionOnLeave } from '../../hooks/useReleaseSelectionOnLeave';
 import { usePlainTableCells } from '../../hooks/usePlainTableCells';
 import { useExitBlockShortcut } from '../../hooks/useExitBlockShortcut';
@@ -172,7 +172,6 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
   const openLinked = useCallback((target: string) => adapter.openNote({ title: target }), [adapter]);
   useInPlaceWikilinks(sheetRef, openLinked);
   useDueHighlights(sheetRef, today);
-  useDueShortcut(lexicalEditor, today);
   useEffect(() => (sheetRef.current ? pauseOffscreenVideos(sheetRef.current) : undefined), []);
   useEffect(() => (sheetRef.current ? keepMediaToolbarsInView(sheetRef.current) : undefined), []);
   useReleaseSelectionOnLeave(lexicalEditor, sheetRef);
@@ -557,6 +556,8 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
       {!locked && !history && !readOnly && <MediaDropZone editor={lexicalEditor} sheetRef={sheetRef} />}
 
       {!locked && !history && <VoiceTranscripts editor={lexicalEditor} onAdd={readOnly ? undefined : addTranscript} />}
+
+      {!locked && !history && !readOnly && <DueMenu editor={lexicalEditor} today={today} />}
 
       {pickingTodo && (
         <TodoPicker

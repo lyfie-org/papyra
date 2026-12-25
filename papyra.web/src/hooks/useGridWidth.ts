@@ -24,7 +24,7 @@ const SETTLE_MS = 240;
  * grid with nothing to show renders a placeholder, and must start observing
  * once cards arrive.
  */
-export function useGridWidth(wrapRef: RefObject<HTMLElement | null>, mounted = true) {
+export function useGridWidth(wrapRef: RefObject<HTMLElement | null>, mounted = true, minCol?: number) {
   const [width, setWidth] = useState(0);
   const [, setSettled] = useState(0);
   const resizedAt = useRef(0);
@@ -40,7 +40,7 @@ export function useGridWidth(wrapRef: RefObject<HTMLElement | null>, mounted = t
     const ro = new ResizeObserver(([e]) => {
       const w = e.contentRect.width;
       if (w === current) return;
-      const sameCols = current > 0 && columnsFor(w).cols === columnsFor(current).cols;
+      const sameCols = current > 0 && columnsFor(w, minCol).cols === columnsFor(current, minCol).cols;
       current = w;
       sticky.current = sameCols ? lastColumns.current : null;
       resizedAt.current = performance.now();
@@ -54,7 +54,7 @@ export function useGridWidth(wrapRef: RefObject<HTMLElement | null>, mounted = t
     ro.observe(el);
     setWidth(current);
     return () => { ro.disconnect(); clearTimeout(settle); };
-  }, [wrapRef, mounted]);
+  }, [wrapRef, mounted, minCol]);
 
   const recordColumns = useCallback((columns: Map<string, number>) => { lastColumns.current = columns; }, []);
 

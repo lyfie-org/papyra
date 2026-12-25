@@ -56,7 +56,7 @@ const DEMO_EVENTS = [
   ['data.export', 'data', 'Notes exported', 'A copy of all your notes was downloaded — so you’d know if it wasn’t you.', false],
   ['data.backup_failed', 'data', 'Backup failed', 'Your git backup stopped working. Sent once, not on every retry.', false],
   ['data.backup_succeeded', 'data', 'Backup succeeded', 'Each time your git backup pushes new changes.', false],
-  ['todo.due_today', 'todo', 'To-dos due today', 'A morning summary of the items on your to-do lists that are due today.', false],
+  ['todo.due_today', 'todo', 'To-dos due today', 'A morning summary of the items due today, on your to-do lists and on lists shared with you.', false],
   ['todo.overdue', 'todo', 'Overdue to-dos', 'Once, the day after an item’s due date passes without it being ticked.', false],
   ['todo.due_now', 'todo', 'To-dos due now', 'At the time you gave an item (⏰ 14:30), if it is still open.', false],
   ['collab.mention', 'collab', 'Mentions', 'Someone @mentions you in one of their notes.', false],

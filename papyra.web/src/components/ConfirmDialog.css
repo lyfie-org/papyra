@@ -47,6 +47,17 @@
   color: var(--text);
 }
 
+.confirm__remember {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: calc(-1 * var(--space-2)) 0 var(--space-5);
+  font: 400 var(--fs-sm) / 1.4 var(--sans);
+  color: var(--text-h);
+  cursor: pointer;
+}
+.confirm__remember input { width: 16px; height: 16px; accent-color: var(--accent); }
+
 .confirm__actions {
   display: flex;
   justify-content: flex-end;

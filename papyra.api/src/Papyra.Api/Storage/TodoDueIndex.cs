@@ -1,9 +1,12 @@
 using System.Runtime.CompilerServices;
+using System.Text.Json.Serialization;
 using Papyra.Api.Models;
 
 namespace Papyra.Api.Storage;
 
-public sealed record DueTodo(string NoteId, string Title, int Index, string Text, bool Checked, string Due, string? DueTime);
+public sealed record DueTodo(
+    string NoteId, string Title, int Index, string Text, bool Checked, string Due, string? DueTime,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SharedBy = null);
 
 public sealed class TodoDueIndex(VaultState state)
 {
@@ -36,6 +39,20 @@ public sealed class TodoDueIndex(VaultState state)
             }
         }
         all.Sort(Compare);
+        return all;
+    }
+
+    /// <summary>The open dated items of some of an owner's lists: the ones they shared with somebody.</summary>
+    public IReadOnlyList<DueTodo> ForShared(string ownerId, IReadOnlySet<string> noteIds)
+    {
+        var all = new List<DueTodo>();
+        foreach (var note in state.SnapshotDesk(ownerId))
+        {
+            if (!noteIds.Contains(note.Id) || !Eligible(note)) continue;
+            foreach (var item in DueItems(note))
+                if (!item.Checked)
+                    all.Add(new DueTodo(note.Id, note.Title, item.Index, item.Text, item.Checked, item.Due!, item.DueTime));
+        }
         return all;
     }
 

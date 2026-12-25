@@ -25,7 +25,7 @@ import { useMentionShare } from '../hooks/useMentionShare';
 import { useInPlaceWikilinks } from '../hooks/useInPlaceWikilinks';
 import { useDueHighlights } from '../hooks/useDueHighlights';
 import { useTodoToday } from '../hooks/useTodoToday';
-import { useDueShortcut } from '../hooks/useDueShortcut';
+import DueMenu from './DueMenu';
 import { useTrashNote } from '../hooks/useTrashNote';
 import NoteToolbar from './NoteToolbar';
 import TagEditor from './TagEditor';
@@ -219,7 +219,6 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
   usePlainTableCells(lexicalEditor);
   // Ctrl+Enter leaves a code block, quote, list or table at once.
   useExitBlockShortcut(lexicalEditor);
-  useDueShortcut(lexicalEditor, today);
   const [title, setTitle] = useState(note.title);
   // Mirror the title in a ref so the debounced save reads the live value, not a
   // value captured in the closure of the render that scheduled it.
@@ -1115,6 +1114,7 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
       {/* Outside the scroll area, so "Drop to attach" covers the whole sheet. */}
       {!isLocked && !history && <MediaDropZone editor={lexicalEditor} sheetRef={sheetRef} />}
       {!isLocked && !history && <VoiceTranscripts editor={lexicalEditor} />}
+      {!isLocked && !history && <DueMenu editor={lexicalEditor} today={today} />}
 
       {/* Actions and save state sit under the note body, outside the scroll
           area, so a long note keeps them in reach at the bottom of the sheet.

@@ -18,7 +18,7 @@ import SelectTick from './SelectTick';
 import SectionToggle from './SectionToggle';
 import { useCollapsed } from '../hooks/useCollapsed';
 import {
-  pack, columnsFor, indexFromPoint, EST_H,
+  pack, columnsFor, indexFromPoint, EST_H, TODO_MIN_COL,
   type Box, type Placed,
 } from '../lib/noteGridLayout';
 import { bulkAction, planGroupDrop, plural } from '../lib/bulk';
@@ -294,7 +294,7 @@ export default function DraggableNoteGrid({
     () => [...(pinnedOut ? [] : pinned), ...(othersOut ? [] : others)].map(i => i.id),
     [pinned, others, pinnedOut, othersOut],
   );
-  const { width, resizedAt, sticky, recordColumns } = useGridWidth(wrapRef, items.length > 0);
+  const { width, resizedAt, sticky, recordColumns } = useGridWidth(wrapRef, items.length > 0, todosOnly ? TODO_MIN_COL : undefined);
   const selection = useSelection(ordered);
   const sharedPin = useSharedPin();
 
@@ -309,7 +309,7 @@ export default function DraggableNoteGrid({
     }
   }, [heights]);
 
-  const { cols, colW } = columnsFor(width);
+  const { cols, colW } = columnsFor(width, todosOnly ? TODO_MIN_COL : undefined);
   // A note search asked to be shown: its card must be mounted even past the
   // first screenful (see locateNote.ts).
   const locateId = useLocateId();

@@ -73,9 +73,12 @@ public static class TodoReminderPlanner
 
     private static string Body(string heading, IReadOnlyList<DueTodo> items, Func<DueTodo, string> line)
     {
-        var lines = items.Take(ListedItems).Select(i => "• " + line(i)).ToList();
+        var lines = items.Take(ListedItems)
+            .Select(i => "• " + line(i) + (i.SharedBy is null ? "" : $" — shared by {i.SharedBy}"))
+            .ToList();
         if (items.Count > ListedItems) lines.Add($"…and {items.Count - ListedItems} more.");
-        return heading + "\n" + string.Join('\n', lines) + "\n\nOpen To Do in Papyra to see them.";
+        var where = items.Any(i => i.SharedBy is not null) ? "Open Papyra to see them." : "Open To Do in Papyra to see them.";
+        return heading + "\n" + string.Join('\n', lines) + "\n\n" + where;
     }
 }
 
@@ -97,12 +100,13 @@ public sealed class TodoReminderService(
     public async Task<int> SweepAsync(DateTimeOffset now, CancellationToken ct)
     {
         var sent = 0;
-        foreach (var uid in state.Users)
+        var shared = await SharedListsAsync(now, ct);
+        foreach (var uid in state.Users.Union(shared.Keys).ToList())
         {
             ct.ThrowIfCancellationRequested();
             try
             {
-                var open = index.ForUser(uid);
+                var open = Open(uid, shared);
                 if (open.Count == 0 || !int.TryParse(uid, out var id)) continue;
 
                 using var scope = scopes.CreateScope();
@@ -132,6 +136,49 @@ public sealed class TodoReminderService(
             }
         }
         return sent;
+    }
+
+    private sealed record SharedList(string OwnerId, string OwnerName, string NoteId);
+
+    // Who has been given which list, by the person receiving it. Only live person shares count.
+    private async Task<Dictionary<string, List<SharedList>>> SharedListsAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        using var scope = scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var rows = await db.Shares.AsNoTracking().Live(now.UtcDateTime)
+            .Where(s => s.Kind == "user" && s.GranteeUserId != null)
+            .Join(db.Users, s => s.OwnerId, u => u.Id,
+                (s, u) => new { s.OwnerId, s.NoteId, Grantee = s.GranteeUserId!.Value, u.Name, u.Username })
+            .ToListAsync(ct);
+        return rows
+            .GroupBy(r => r.Grantee.ToString(CultureInfo.InvariantCulture))
+            .ToDictionary(
+                g => g.Key,
+                g => g.Select(r => new SharedList(
+                    r.OwnerId.ToString(CultureInfo.InvariantCulture),
+                    string.IsNullOrWhiteSpace(r.Name) ? r.Username : r.Name,
+                    r.NoteId)).ToList());
+    }
+
+    // A person's own dated items, plus those on lists shared with them. A shared item's id carries
+    // its owner, because two people's lists can have the same note id.
+    private IReadOnlyList<DueTodo> Open(string uid, Dictionary<string, List<SharedList>> shared)
+    {
+        var own = index.ForUser(uid);
+        if (!shared.TryGetValue(uid, out var lists)) return own;
+
+        var all = own.ToList();
+        foreach (var owner in lists.GroupBy(l => (l.OwnerId, l.OwnerName)))
+        {
+            var ids = owner.Select(l => l.NoteId).ToHashSet(StringComparer.Ordinal);
+            all.AddRange(index.ForShared(owner.Key.OwnerId, ids).Select(i => i with
+            {
+                NoteId = $"{owner.Key.OwnerId}/{i.NoteId}",
+                SharedBy = owner.Key.OwnerName,
+            }));
+        }
+        all.Sort(TodoDueIndex.Compare);
+        return all;
     }
 }
 

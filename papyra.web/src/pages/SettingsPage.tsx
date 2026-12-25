@@ -40,6 +40,7 @@ import { useNotes } from '../hooks/useNotes';
 import { useTheme, type ThemePreference } from '../hooks/useTheme';
 import { isValidTime } from '../lib/themeSchedule';
 import { setAlwaysShowEditorToolbar, useAlwaysShowEditorToolbar } from '../hooks/useEditorToolbar';
+import { setAskBeforeRemoving, useAskBeforeRemoving } from '../hooks/useAskBeforeRemoving';
 import { clearSessionData } from '../lib/session';
 import { AI_ENABLED } from '../lib/features';
 import { useConfirm } from '../lib/confirmContext';
@@ -463,6 +464,8 @@ function ThemeScheduleFields() {
 function AppearanceTab() {
   const { preference, setPreference } = useTheme();
   const alwaysShowToolbar = useAlwaysShowEditorToolbar();
+  const askBeforeRemoving = useAskBeforeRemoving();
+  const t = useT();
   const options: { id: ThemePreference; label: string; icon: typeof Sun }[] = [
     { id: 'light', label: 'Light', icon: Sun },
     { id: 'dark', label: 'Dark', icon: Moon },
@@ -501,6 +504,17 @@ function AppearanceTab() {
           onChange={e => setAlwaysShowEditorToolbar(e.target.checked)}
         />
         Always show the formatting toolbar
+      </label>
+
+      <h2 id="todo-lists" className="settings__subhead">{t('todo.settings.heading')}</h2>
+      <p className="settings__hint">{t('todo.settings.hint')}</p>
+      <label className="settings__field settings__field--inline">
+        <input
+          type="checkbox" role="switch" className="switch"
+          checked={askBeforeRemoving}
+          onChange={e => setAskBeforeRemoving(e.target.checked)}
+        />
+        {t('todo.settings.askBeforeRemoving')}
       </label>
     </div>
   );

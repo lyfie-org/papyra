@@ -24,6 +24,9 @@ import { renderFileCard } from '../lib/renderFileCard';
 import { useToast } from '../lib/toastContext';
 import { useReleaseSelectionOnLeave } from '../hooks/useReleaseSelectionOnLeave';
 import { usePlainTableCells } from '../hooks/usePlainTableCells';
+import { useDueHighlights } from '../hooks/useDueHighlights';
+import { useTodoToday } from '../hooks/useTodoToday';
+import DueMenu from './DueMenu';
 import { useExitBlockShortcut } from '../hooks/useExitBlockShortcut';
 import { PAPYRA_EDITOR_FEATURES, PAPYRA_EDITOR_THEME, PAPYRA_TOOLBAR_LAYOUT, createToolbarItems } from '../lib/editorToolbar';
 import { useAlwaysShowEditorToolbar } from '../hooks/useEditorToolbar';
@@ -204,6 +207,8 @@ export default function SharedNoteView({
   usePlainTableCells(lexical);
   // Ctrl+Enter leaves a code block, quote, list or table at once.
   useExitBlockShortcut(lexical);
+  const today = useTodoToday(signedIn);
+  useDueHighlights(articleRef, today);
 
   const colored = !!note.color;
   // Painted exactly like the owner's open note: `--note-tint` mixed by
@@ -479,6 +484,7 @@ export default function SharedNoteView({
         }}
       />
       )}
+      {editable && <DueMenu editor={lexical} today={today} />}
       {((comments.data && collab) || onClose || actions) && (
         <footer className="shared-note__footer">
           {actions && <div className="shared-note__actions">{actions}</div>}

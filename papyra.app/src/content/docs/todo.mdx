@@ -43,10 +43,15 @@ time fields, or just type:
 | `9am`, `14:30` | Today at that time |
 | `fri 2pm`, `tomorrow 9:30am` | That day at that time |
 
-While you write a checklist item, in a note or a journal day, type `/due` and then a space or
-<kbd>Enter</kbd>: it turns into tomorrow's date, which you can change as you like. It works on
-checklist items only, and it is not part of the `/` menu. In the editor the date stays plain text,
-tinted so you can find it: underlined when it is today, and with a wavy underline when it is overdue.
+While you write a checklist item, in a note or a journal day, type `/due`. A small list opens with
+**Tomorrow**, **Today** and **Next week**; press <kbd>Enter</kbd> or <kbd>Tab</kbd>, or choose one.
+For any other day, carry on typing, such as `/due fri 9am` or `/due dec 24`. The date goes to the
+end of the item and replaces one it already had. <kbd>Esc</kbd> closes the list and keeps what you
+typed. It works on checklist items only, and it is not part of the `/` menu. In the editor the date
+stays plain text, tinted so you can find it: underlined when it is today, and with a wavy underline
+when it is overdue.
+
+Point at a date chip to see the exact day and time.
 
 You can also add a dated item by [sending a message](/docs/capture-bot/): `/todo call the bank friday 9am`.
 
@@ -63,7 +68,7 @@ What is counted:
 - Items in your own to-do lists. A checkbox in an ordinary note can carry a date, but it is not
   listed or reminded.
 - Not archived lists, lists in the Trash, or locked lists.
-- Not lists other people share with you. A shared list reminds its owner.
+- Not lists other people share with you. You are still [reminded about them](#shared-lists).
 
 ## Reminders
 
@@ -88,6 +93,14 @@ due, such as *2 to-dos due today*, or only that you have some. See [Notification
 
 Email needs the mail server an administrator sets up. Without it, and with no other place
 connected, the To Do page and the journal panel still show what is due.
+
+### Shared lists
+
+A list shared with you reminds you too, whether you can edit it or only read it. Everyone gets their
+own reminder, at their own time and through the places they chose, and only about the lists they can
+see. The email says who shared each item. A reminder stops when the share ends or the list is
+archived, locked or moved to the Trash. Switch a reminder off under **Your to-dos** to stop it for
+your own lists and shared ones alike.
 
 ## Scripts and agents
 

@@ -11,11 +11,17 @@ import ShareDialog from './ShareDialog';
 import { InlineMarkdown } from './MarkdownPreview';
 import { tintInkClass } from '../lib/noteColors';
 import { useResolvedTheme } from '../hooks/useTheme';
-import { parseChecklistLines, setDueOnLine, setItemMark } from '../lib/checklist';
+import { parseChecklistLines, removeLine, restoreLine, setDueOnLine, setItemMark } from '../lib/checklist';
+import { setAskBeforeRemoving, useAskBeforeRemoving } from '../hooks/useAskBeforeRemoving';
+import { useConfirm } from '../lib/confirmContext';
+import { useToast } from '../lib/toastContext';
+import { useT } from '../i18n/store';
 import { useTodoToday } from '../hooks/useTodoToday';
 import DueChip from './DueChip';
 
 function stop(e: React.MouseEvent) { e.preventDefault(); e.stopPropagation(); }
+
+const UNDO_MS = 10_000;
 
 // A todo note rendered as an interactive checklist. Toggling an item rewrites the
 // `- [ ]`/`- [x]` marker in the body and PUTs the whole note (kind preserved).
@@ -27,6 +33,10 @@ function TodoCard({ note }: { note: Note }) {
   const navigate = useNavigate();
   const idBase = useId();
   const today = useTodoToday();
+  const t = useT();
+  const confirm = useConfirm();
+  const { toast } = useToast();
+  const askFirst = useAskBeforeRemoving();
   const lines = note.body.split('\n');
   const items = parseChecklistLines(note.body);
   const done = items.filter(i => i.checked).length;
@@ -43,7 +53,24 @@ function TodoCard({ note }: { note: Note }) {
       title: note.title, tags: note.tags, color: note.color,
       pinned: note.pinned, archived: note.archived, kind: 'todo', body,
     }, note.updated);
-    queryClient.invalidateQueries({ queryKey: ['notes'] });
+    await queryClient.invalidateQueries({ queryKey: ['notes'] });
+  }
+
+  // The list as it is now, which may have moved on since this render (a question
+  // was open, or an Undo comes seconds later).
+  function latest(): Note {
+    return queryClient.getQueryData<Note[]>(['notes'])?.find((n) => n.id === note.id) ?? note;
+  }
+
+  async function rewrite(change: (current: string) => string | null) {
+    const now = latest();
+    const body = change(now.body);
+    if (body === null) return;
+    await putNote(now.id, {
+      title: now.title, tags: now.tags, color: now.color,
+      pinned: now.pinned, archived: now.archived, kind: 'todo', body,
+    }, now.updated);
+    await queryClient.invalidateQueries({ queryKey: ['notes'] });
   }
 
   function setDue(line: number, due: string | null, time: string | null) {
@@ -58,10 +85,27 @@ function TodoCard({ note }: { note: Note }) {
     void putBody(next.join('\n'));
   }
 
-  // Remove one item's line (children it had simply move up a level).
-  function removeItem(line: number) {
-    const next = lines.filter((_, i) => i !== line);
-    void putBody(next.join('\n'));
+  // Remove one item's line (children it had simply move up a level). Asked first
+  // unless the person turned that off, and always undoable for a while.
+  async function removeItem(line: number, text: string) {
+    const raw = lines[line];
+    const item = text || t('todo.remove.empty');
+    if (askFirst && !(await confirm({
+      title: t('todo.remove.title'),
+      body: t('todo.remove.body', { item }),
+      confirmLabel: t('todo.remove.confirm'),
+      destructive: true,
+      remember: { label: t('todo.remove.dontAsk'), onRemember: () => setAskBeforeRemoving(false) },
+    }))) return;
+
+    const result = removeLine(latest().body, line, raw);
+    if (!result) return;
+    const done = rewrite(() => result.body);
+    toast(t('todo.remove.done', { item }), {
+      label: t('todo.remove.undo'),
+      onClick: () => void done.then(() => rewrite((current) => restoreLine(current, result.removed))),
+    }, UNDO_MS);
+    await done;
   }
 
   async function togglePin() {
@@ -168,7 +212,7 @@ function TodoCard({ note }: { note: Note }) {
               className="todo-card__remove"
               aria-label={`Remove “${item.text || 'empty item'}”`}
               data-tooltip="Remove item"
-              onClick={(e) => { stop(e); removeItem(item.line); }}
+              onClick={(e) => { stop(e); void removeItem(item.line, item.text); }}
             >
               <X size={13} aria-hidden="true" />
             </button>

@@ -81,6 +81,10 @@ export function weekdayName(day: Day, locale?: string): string {
   return fmt(day, { weekday: 'long' }, locale);
 }
 
+export function exactDate(day: Day, locale?: string): string {
+  return fmt(day, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }, locale);
+}
+
 /** "25 October 2026" (day-month order follows the locale). */
 export function longDate(day: Day, locale?: string): string {
   return fmt(day, { day: 'numeric', month: 'long', year: 'numeric' }, locale);
