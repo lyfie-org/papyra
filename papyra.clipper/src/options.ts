@@ -19,13 +19,37 @@ function explain(error: unknown): void {
 async function render(): Promise<void> {
   const settings = await load()
   const connected = !!settings.server && !!settings.key
+  const pairing = !connected && !!settings.pending
   element('connected').hidden = !connected
-  element('setup').hidden = connected
+  element('setup').hidden = connected || pairing
+  element('pairing').hidden = !pairing
   element('server-name').textContent = settings.server ?? ''
-  element('pairing').hidden = !settings.pending
-  element('code').textContent = settings.pending ? displayCode(settings.pending.challenge) : ''
+  element('code').replaceChildren(...[...(settings.pending ? displayCode(settings.pending.challenge) : '')].map((letter) => {
+    const box = document.createElement('span')
+    box.textContent = letter
+    if (letter === '-') box.className = 'dash'
+    return box
+  }))
+  step(connected ? 3 : pairing ? 2 : 1)
   const input = element<HTMLInputElement>('server')
   if (!input.value) input.value = settings.pending?.server ?? settings.server ?? ''
+  if (connected) await test()
+}
+
+function step(now: number): void {
+  for (const item of Array.from(element('stepper').querySelectorAll<HTMLElement>('li'))) {
+    const n = Number(item.dataset.step)
+    const done = n < now || now === 3
+    item.classList.toggle('is-done', done)
+    item.classList.toggle('is-now', n === now && !done)
+    item.querySelector('.dot')!.textContent = done ? '✓' : String(n)
+    if (n === now) item.setAttribute('aria-current', 'step')
+    else item.removeAttribute('aria-current')
+  }
+}
+
+function mark(id: string, state: 'busy' | 'ok' | 'bad'): void {
+  element(id).dataset.state = state
 }
 
 async function poll(): Promise<void> {
@@ -110,19 +134,42 @@ async function useKey(): Promise<void> {
   await save({ server, key })
   await forget(['pending'])
   element<HTMLInputElement>('key').value = ''
-  say(TEXT.connected)
   await render()
 }
 
 async function test(): Promise<void> {
   const { server, key } = await load()
   if (!server || !key) return
+  mark('check-reach', 'busy')
+  mark('check-key', 'busy')
+  say(TEXT.checking)
   try {
     await check(server, key)
+    mark('check-reach', 'ok')
+    mark('check-key', 'ok')
+    element('ready-title').textContent = 'You’re ready'
+    element('connected').classList.remove('is-broken')
     say(TEXT.testOk)
   } catch (error) {
+    const unreachable = error instanceof ClipError && error.problem === 'unreachable'
+    mark('check-reach', unreachable ? 'bad' : 'ok')
+    mark('check-key', 'bad')
+    element('ready-title').textContent = 'Something’s not right'
+    element('connected').classList.add('is-broken')
     explain(error)
   }
+}
+
+async function reopen(): Promise<void> {
+  const { pending } = await load()
+  if (pending) await chrome.tabs.create({ url: connectUrl(pending.server, pending.challenge, `Web clipper (${browserName()})`) })
+}
+
+async function cancel(): Promise<void> {
+  clearTimeout(polling)
+  await forget(['pending'])
+  say('')
+  await render()
 }
 
 async function disconnect(): Promise<void> {
@@ -139,6 +186,8 @@ async function start(): Promise<void> {
   element('key-form').addEventListener('submit', (e) => { e.preventDefault(); void useKey() })
   element('server').addEventListener('input', warn)
   element('test').addEventListener('click', () => void test())
+  element('reopen').addEventListener('click', () => void reopen())
+  element('cancel').addEventListener('click', () => void cancel())
   element('disconnect').addEventListener('click', () => void disconnect())
   await render()
   warn()

@@ -6,8 +6,8 @@ order: 7
 ---
 
 The clipper saves what you are reading as an ordinary note: plain Markdown in your folder, like
-everything else. It is a small browser extension for Chrome, Edge, Brave and Firefox, and it talks
-only to your own server. On Android you don't need it at all: Papyra is in the
+everything else. It is a small browser extension for Chrome, Edge, Brave and Firefox, and what you
+save goes only to your own server. On Android you don't need it at all: Papyra is in the
 [Share menu](#from-your-phone).
 
 ## Install it
@@ -49,16 +49,38 @@ clipper warns you. See [HTTPS](/docs/https/).
 
 ## Clip something
 
-Click the icon, or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>.
+Click the icon, or press <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>. The clipper says what it
+found, for example *Stack Exchange · 25 answers · 9,876 words*. **Preview** shows the text before you
+save it.
 
 | Choose | What is saved |
 | --- | --- |
-| **Article** | The page's main text as Markdown, without menus and adverts |
+| **Article**, **Chat**, **Post**, **Document**, **Video** or **Page** | The page's content as Markdown, without menus, buttons and adverts |
 | **Selection** | The part you highlighted, as a quote |
-| **Bookmark** | The link and your note |
+| **Link only** | The link and your note |
 
-Add a title, a collection, tags or a note of your own, then choose **Clip**. **Save the pictures
-too** copies an article's images into your media folder instead of linking to them.
+The first choice is named after what you are reading:
+
+| On | You get |
+| --- | --- |
+| Gemini, ChatGPT and Claude | The whole conversation, each question above its answer |
+| Reddit, Stack Overflow and Stack Exchange, Hacker News, GitHub issues, pull requests and discussions | The post and its comments or answers |
+| Google Docs | The whole document, with headings, lists and tables |
+| YouTube | The video's title, channel and description |
+| X | The post |
+| Anything else | The article, or the whole page when there is no single article |
+
+**Comments** (or **Answers**) is on to begin with. Only what the page has loaded can be saved, so
+scroll further down a long thread first if you want more of it.
+
+**Pictures** is off to begin with, and the note then holds text only. Switch it on to copy the
+pictures into your media folder. Avatars, icons and other decoration are always left out.
+
+Google Sheets and Slides draw their content in a way no clipper can read, so they are saved as a
+link. Select text first to save a quote.
+
+Press **Save to Papyra**. A title, a collection, tags and a note of your own are yours to change
+first.
 
 You can also highlight text, right-click and choose **Clip selection to Papyra**. The icon shows a
 tick when it is saved.
@@ -82,7 +104,8 @@ tags:
 Source: [example.com](https://example.com/story)
 ```
 
-Saving the same page the same way again gives you the first note back rather than a second copy.
+Saving the same page the same way again gives you the first note back rather than a second copy;
+choose **Save a new copy** if the page has changed since.
 Tracking parameters are removed from the address. Web content can't pull your own notes or files
 into a clip.
 
@@ -122,15 +145,17 @@ read the page, and none of them saves a bookmark. `title`, `note`, `tags`, `coll
 
 This is the whole privacy statement for the Papyra Web Clipper.
 
-- **It talks to one place: the server address you enter.** It makes no request to the people who make
-  Papyra, to any analytics service or to any other third party. Its fonts and icons are inside it.
+- **It sends your clips to one place: the server address you enter.** It makes no request to the
+  people who make Papyra or to any analytics service. Its fonts and icons are inside it.
+- **For Google Docs and Reddit it asks that site, for the page you have open,** for a plain copy of
+  the text, using your sign-in there, as your browser would if you reloaded it.
 - **It reads a page only when you ask it to,** by opening the clipper or using its right-click item
   on that page. It does not watch your browsing.
-- **What it sends** when you clip: the page's address, title, and either its article text, your
+- **What it sends** when you clip: the page's address, title, and either its text, your
   selection or nothing more, plus the note, tags and collection you typed. It goes to your server and
   becomes a note in your own account.
 - **What it keeps in your browser:** your server's address, its save-only key, and your last choice
-  of collection and of saving pictures. Disconnecting removes the key; uninstalling removes it all.
+  of collection, pictures and comments. Disconnecting removes the key; uninstalling removes it all.
 - **What it asks permission for:** the page you are on when you use it (`activeTab`, `scripting`), its
   own settings (`storage`), the right-click item (`contextMenus`), and access to your server's
   address only.
@@ -145,4 +170,4 @@ the sites they are on, like any visitor, and only at public addresses.
 | *Couldn't reach your server* | Open the address in a browser tab. Include the path if Papyra is under one. A self-signed certificate your browser doesn't trust won't work. |
 | *Your server doesn't accept this key any more* | The key was revoked. Disconnect and connect again. |
 | *This page can't be clipped* | Browser settings pages, the extension store and other extensions are closed to all extensions. |
-| *This page is too large to save* | Use **Selection** or **Bookmark**. |
+| *This page is too large to save* | Use **Selection** or **Link only**. |

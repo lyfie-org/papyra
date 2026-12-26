@@ -10,13 +10,14 @@ export interface Settings {
   key?: string
   collection?: string
   saveImages?: boolean
+  replies?: boolean
   pending?: Pending
 }
 
 export const PAIRING_MS = 10 * 60 * 1000
 
 export async function load(): Promise<Settings> {
-  return (await chrome.storage.local.get(['server', 'key', 'collection', 'saveImages', 'pending'])) as Settings
+  return (await chrome.storage.local.get(['server', 'key', 'collection', 'saveImages', 'replies', 'pending'])) as Settings
 }
 
 export async function save(patch: Partial<Settings>): Promise<void> {

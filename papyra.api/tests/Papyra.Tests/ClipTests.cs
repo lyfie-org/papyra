@@ -268,6 +268,21 @@ public sealed class ClipTests
     });
 
     [Fact]
+    public Task SavingAgain_MakesANewNote_OnlyWhenAsked() => WithAppAsync(async app =>
+    {
+        var first = await Clip(app.Client, new { url = Page, markdown = "Old words." });
+        var same = await Clip(app.Client, new { url = Page, markdown = "New words." });
+        Assert.False(Created(same));
+        Assert.Equal(Id(first), Id(same));
+
+        var copy = await Clip(app.Client, new { url = Page, markdown = "New words.", again = true });
+        Assert.True(Created(copy));
+        Assert.NotEqual(Id(first), Id(copy));
+        Assert.Contains("New words.", (await NoteOf(app, Id(copy))).Body);
+        Assert.Equal(Id(copy), Id(await Clip(app.Client, new { url = Page, markdown = "Third." })));
+    });
+
+    [Fact]
     public Task Fetch_ReadsThePageOnTheServer_OrFallsBackToABookmark() => WithAppAsync(async app =>
     {
         var paragraph = "This is a long and readable paragraph about gardens, soil and the patient work of growing things. ";

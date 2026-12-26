@@ -9,37 +9,83 @@
   </head>
   <body class="popup">
     <header class="head">
-      <h1 class="brand"><img src="icons/32.png" alt="" width="20" height="20" /> Papyra</h1>
-      <button type="button" class="quiet" id="settings">Settings</button>
+      <h1 class="brand"><img src="icons/48.png" alt="" width="24" height="24" /> Papyra</h1>
+      <button type="button" class="icon-button" id="settings" aria-label="Clipper settings">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" /></svg>
+      </button>
     </header>
+    <div class="progress" id="progress" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" hidden><span id="progress-fill"></span></div>
 
     <main>
-      <section id="connect" hidden>
-        <p class="text">Connect the clipper to your own Papyra server to start saving pages.</p>
-        <button type="button" class="primary" id="open-options">Connect</button>
+      <section id="connect" class="empty" hidden>
+        <img src="icons/128.png" alt="" width="56" height="56" />
+        <h2>Connect your Papyra</h2>
+        <ol class="steps">
+          <li>Enter your server’s address</li>
+          <li>Allow the clipper in Papyra</li>
+          <li>Save any page in one click</li>
+        </ol>
+        <button type="button" class="primary big" id="open-options">Connect</button>
+      </section>
+
+      <section id="reading" class="found skeleton" hidden>
+        <span class="found-icon"></span>
+        <div class="found-text"><p class="summary" id="reading-text">Reading the page…</p></div>
       </section>
 
       <form id="form" hidden novalidate>
         <fieldset class="modes">
           <legend class="sr-only">What to save</legend>
-          <label><input type="radio" name="mode" value="article" /> <span>Article</span></label>
+          <label><input type="radio" name="mode" value="article" /> <span id="content-name">Article</span></label>
           <label><input type="radio" name="mode" value="selection" /> <span>Selection</span></label>
-          <label><input type="radio" name="mode" value="bookmark" /> <span>Bookmark</span></label>
+          <label><input type="radio" name="mode" value="bookmark" /> <span>Link only</span></label>
         </fieldset>
-        <p class="hint" id="mode-hint" hidden></p>
 
-        <label class="field"><span>Title</span><input id="title" type="text" autocomplete="off" /></label>
-        <div class="pair">
-          <label class="field"><span>Collection</span><input id="collection" type="text" placeholder="Inbox" autocomplete="off" /></label>
-          <label class="field"><span>Tags</span><input id="tags" type="text" placeholder="reading, later" autocomplete="off" /></label>
+        <div class="found">
+          <span class="found-icon" id="found-icon"></span>
+          <div class="found-text">
+            <input id="title" type="text" aria-label="Title" autocomplete="off" />
+            <p class="summary" id="summary" aria-live="polite"></p>
+          </div>
         </div>
-        <label class="field"><span>Your note</span><textarea id="note" rows="2"></textarea></label>
-        <label class="check" id="images-row"><input id="images" type="checkbox" /> <span>Save the pictures too</span></label>
-        <button type="submit" class="primary" id="clip">Clip</button>
+        <p class="notice" id="notice" hidden></p>
+
+        <details class="fold" id="preview-fold">
+          <summary>Preview</summary>
+          <div id="preview" class="preview"></div>
+        </details>
+
+        <div class="options" id="options">
+          <label class="switch" id="replies-row"><span id="replies-label">Comments</span><input id="replies" type="checkbox" role="switch" /></label>
+          <label class="switch" id="images-row"><span>Pictures</span><input id="images" type="checkbox" role="switch" /></label>
+          <label class="switch" id="whole-row"><span>Missing something? Take the whole page</span><input id="whole" type="checkbox" role="switch" /></label>
+        </div>
+
+        <details class="fold">
+          <summary>Add a note, tags or collection</summary>
+          <div class="fold-body">
+            <label class="field"><span>Your note</span><textarea id="note" rows="2"></textarea></label>
+            <div class="pair">
+              <label class="field"><span>Collection</span><input id="collection" type="text" placeholder="Inbox" autocomplete="off" /></label>
+              <label class="field"><span>Tags</span><input id="tags" type="text" placeholder="reading, later" autocomplete="off" /></label>
+            </div>
+          </div>
+        </details>
+
+        <button type="submit" class="primary big" id="clip">Save to Papyra</button>
       </form>
 
+      <section id="done" class="empty" hidden>
+        <svg class="tick" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="24" /><path d="M15 27l7.5 7.5L38 19" /></svg>
+        <h2 id="done-title"></h2>
+        <p class="summary" id="done-detail"></p>
+        <div class="actions">
+          <a id="open-note" class="primary" target="_blank" rel="noreferrer">Open note</a>
+          <button type="button" class="quiet" id="again" hidden>Save a new copy</button>
+        </div>
+      </section>
+
       <p class="status" id="status" role="status"></p>
-      <p><a id="open-note" class="link" target="_blank" rel="noreferrer" hidden>Open it</a></p>
     </main>
     <script src="popup.js"></script>
   </body>

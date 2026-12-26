@@ -38,7 +38,7 @@ public sealed record CaptureActor(int Contributor, string Name)
 
 public sealed record ClipRequest(
     string? Url, string? Title, string? Markdown, string? Selection, IReadOnlyList<string>? Tags,
-    string? Collection, string? Note, bool SaveImages, bool Fetch);
+    string? Collection, string? Note, bool SaveImages, bool Fetch, bool Again = false);
 
 public enum ClipStatus { Saved, Existing, Invalid, TooLarge }
 
@@ -85,7 +85,7 @@ public sealed class CaptureSink(
         await gate.WaitAsync(ct);
         try
         {
-            if (Saved(uid, key) is { } already) return new ClipResult(ClipStatus.Existing, already);
+            if (!request.Again && Saved(uid, key) is { } already) return new ClipResult(ClipStatus.Existing, already);
 
             var title = request.Title;
             if (selection is null && markdown is null && request.Fetch)
@@ -95,7 +95,7 @@ public sealed class CaptureSink(
                 if (markdown is null)
                 {
                     key = linkKey;
-                    if (Saved(uid, key) is { } bare) return new ClipResult(ClipStatus.Existing, bare);
+                    if (!request.Again && Saved(uid, key) is { } bare) return new ClipResult(ClipStatus.Existing, bare);
                 }
             }
 

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { finishPairing } from '../src/lib/connect.ts'
 import type { Extraction } from '../src/lib/extract.ts'
 import { challengeOf, connectUrl, displayCode, newVerifier } from '../src/lib/pairing.ts'
-import { defaultMode, isClippable, payloadFor, splitTags } from '../src/lib/payload.ts'
+import { defaultMode, isClippable, noticeFor, payloadFor, splitTags, summaryOf } from '../src/lib/payload.ts'
 import { ClipError, check, claim, clip, isExposed, normalizeServer, originPattern } from '../src/lib/server.ts'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -120,8 +120,12 @@ describe('pairing', () => {
 })
 
 describe('what gets sent', () => {
-  const page: Extraction = { url: 'https://a.example/x', title: 'T', markdown: 'body', selection: null, articleShaped: true }
-  const fields = { title: ' T ', tags: 'a, #b, a, ', collection: ' Reading ', note: '', saveImages: true }
+  const page: Extraction = {
+    url: 'https://a.example/x', title: 'T', kind: 'article', source: 'a.example', markdown: 'body', whole: null, selection: null,
+    replies: null, repliesLabel: 'comments', repliesShown: 0, repliesTotal: 0, messages: 0, notice: null, articleShaped: true,
+  }
+  const fields = { title: ' T ', tags: 'a, #b, a, ', collection: ' Reading ', note: '', pictures: false, replies: true, whole: false }
+  const rich: Extraction = { ...page, markdown: 'body\n\n![p](https://a.example/p.png)', whole: 'all of it', replies: '## Comments\n\nhi', kind: 'post', repliesShown: 1, repliesTotal: 9 }
 
   it('starts on what you most likely meant', () => {
     expect(defaultMode(page)).toBe('article')
@@ -135,10 +139,30 @@ describe('what gets sent', () => {
   })
 
   it('sends only what the chosen mode needs', () => {
-    expect(payloadFor(page, 'article', fields)).toEqual({ url: page.url, title: 'T', collection: 'Reading', tags: ['a', 'b'], markdown: 'body', saveImages: true })
+    expect(payloadFor(page, 'article', fields)).toEqual({ url: page.url, title: 'T', collection: 'Reading', tags: ['a', 'b'], markdown: 'body', saveImages: false })
     expect(payloadFor(page, 'bookmark', fields)).toEqual({ url: page.url, title: 'T', collection: 'Reading', tags: ['a', 'b'] })
     expect(payloadFor({ ...page, selection: 'q' }, 'selection', { ...fields, note: ' mine ', tags: '' }))
       .toEqual({ url: page.url, title: 'T', collection: 'Reading', note: 'mine', selection: 'q' })
+  })
+
+  it('leaves pictures out unless they are asked for', () => {
+    expect(payloadFor(rich, 'article', fields).markdown).toBe('body\n\n## Comments\n\nhi')
+    const kept = payloadFor(rich, 'article', { ...fields, pictures: true })
+    expect(kept.markdown).toContain('![p]')
+    expect(kept.saveImages).toBe(true)
+  })
+
+  it('adds replies only when wanted, and swaps in the whole page', () => {
+    expect(payloadFor(rich, 'article', { ...fields, replies: false }).markdown).toBe('body')
+    expect(payloadFor(rich, 'article', { ...fields, whole: true }).markdown).toBe('all of it')
+  })
+
+  it('says what is about to be saved', () => {
+    expect(summaryOf(rich, 'article', fields)).toBe('a.example · 1 of 9 comments · 3 words')
+    expect(summaryOf({ ...page, messages: 4 }, 'article', fields)).toBe('a.example · 4 messages · 1 word')
+    expect(summaryOf(page, 'bookmark', fields)).toBe('a.example · link and title only')
+    expect(noticeFor({ ...rich, repliesShown: 0 }, 'article', fields)).toContain('haven’t loaded')
+    expect(noticeFor({ ...page, notice: 'canvas' }, 'bookmark', fields)).toContain('only the link')
   })
 
   it('clips web pages only', () => {

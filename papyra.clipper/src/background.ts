@@ -1,3 +1,4 @@
+import { stripImages } from './lib/format.ts'
 import { readPage } from './lib/page.ts'
 import { isClippable } from './lib/payload.ts'
 import { ClipError, clip } from './lib/server.ts'
@@ -31,7 +32,8 @@ async function clipSelection(tabId: number, url: string, title: string, fallback
     return
   }
   const page = await readPage(tabId)
-  const selection = page?.selection ?? fallback.trim()
+  const picked = page?.selection ?? fallback.trim()
+  const selection = settings.saveImages ? picked : stripImages(picked)
   if (!selection) {
     await flash(tabId, false, TEXT.noSelection)
     return

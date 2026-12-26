@@ -8,38 +8,67 @@
     <link rel="stylesheet" href="tokens.css" />
     <link rel="stylesheet" href="ui.css" />
   </head>
-  <body class="options">
+  <body class="options-page">
     <main>
-      <h1 class="brand"><img src="icons/32.png" alt="" width="24" height="24" /> Papyra clipper</h1>
-      <p class="text">The clipper talks to your own Papyra server and nowhere else.</p>
+      <header class="hero">
+        <img src="icons/128.png" alt="" width="64" height="64" />
+        <h1>Papyra Web Clipper</h1>
+        <p>Save pages, chats and documents to your own server, and nowhere else.</p>
+      </header>
 
-      <section id="connected" hidden>
-        <p class="text">Connected to <strong id="server-name"></strong></p>
-        <div class="actions">
-          <button type="button" class="primary" id="test">Test the connection</button>
-          <button type="button" class="quiet" id="disconnect">Disconnect</button>
-        </div>
-      </section>
+      <ol class="stepper" id="stepper">
+        <li data-step="1"><span class="dot">1</span><span>Your server</span></li>
+        <li data-step="2"><span class="dot">2</span><span>Allow it</span></li>
+        <li data-step="3"><span class="dot">3</span><span>Ready</span></li>
+      </ol>
 
-      <section id="setup" hidden>
+      <section class="card" id="setup" hidden>
         <form id="connect-form" novalidate>
-          <label class="field"><span>Your server’s address</span><input id="server" type="url" placeholder="https://papyra.example.com" autocomplete="url" spellcheck="false" /></label>
+          <h2>Where is your Papyra?</h2>
+          <label class="field"><span>Server address</span><input id="server" type="url" placeholder="https://papyra.example.com" autocomplete="url" spellcheck="false" /></label>
           <p class="warn" id="exposed" hidden></p>
-          <button type="submit" class="primary">Connect</button>
+          <button type="submit" class="primary big" id="connect-button">Connect</button>
         </form>
-
-        <div id="pairing" hidden>
-          <p class="text">Allow the clipper in the Papyra tab that opened. Check that it shows this code:</p>
-          <p class="code" id="code"></p>
-        </div>
-
-        <details class="manual">
+        <details class="fold">
           <summary>Paste a clipper key instead</summary>
-          <form id="key-form" novalidate>
+          <form id="key-form" class="fold-body" novalidate>
             <label class="field"><span>Clipper key</span><input id="key" type="password" placeholder="papyra_c_…" autocomplete="off" spellcheck="false" /></label>
             <button type="submit" class="quiet">Use this key</button>
           </form>
         </details>
+      </section>
+
+      <section class="card center" id="pairing" hidden>
+        <h2>Allow it in Papyra</h2>
+        <p>A Papyra tab has opened. Check that it shows this code, then allow it.</p>
+        <p class="code" id="code"></p>
+        <p class="waiting"><span class="spinner" aria-hidden="true"></span> Waiting for you…</p>
+        <div class="actions">
+          <button type="button" class="quiet" id="reopen">Open the Papyra tab again</button>
+          <button type="button" class="quiet" id="cancel">Cancel</button>
+        </div>
+      </section>
+
+      <section class="card" id="connected" hidden>
+        <div class="center">
+          <svg class="tick" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="24" /><path d="M15 27l7.5 7.5L38 19" /></svg>
+          <h2 id="ready-title">You’re ready</h2>
+          <p><strong id="server-name"></strong></p>
+        </div>
+        <ul class="checks">
+          <li id="check-reach" data-state="busy">Server answers</li>
+          <li id="check-key" data-state="busy">Clipper key works</li>
+          <li data-state="ok">It can only add notes, never read or delete them</li>
+        </ul>
+        <div class="ways">
+          <div><strong>Click the icon</strong><span>on any page</span></div>
+          <div><strong><kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>S</kbd></strong><span>from the keyboard</span></div>
+          <div><strong>Right-click</strong><span>a selection to quote it</span></div>
+        </div>
+        <div class="actions">
+          <button type="button" class="quiet" id="test">Test again</button>
+          <button type="button" class="quiet" id="disconnect">Disconnect</button>
+        </div>
       </section>
 
       <p class="status" id="status" role="status"></p>

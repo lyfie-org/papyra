@@ -7,6 +7,7 @@ export interface ClipPayload {
   tags?: string[]
   collection?: string
   saveImages?: boolean
+  again?: boolean
 }
 
 export interface ClipSaved {

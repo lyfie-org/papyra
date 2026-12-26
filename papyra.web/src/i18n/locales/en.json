@@ -297,6 +297,8 @@
   "clipper.connect.title": "Connect the web clipper",
   "clipper.connect.unnamed": "A browser extension",
   "clipper.connect.what": "“{name}” wants to save pages into your notes. It can only add new ones: it can’t read, change or delete anything.",
+  "clipper.connect.can": "Can add new notes",
+  "clipper.connect.cannot": "Can’t open or remove your notes",
   "clipper.connect.check": "Only allow it if the extension is showing this same code.",
   "clipper.connect.allow": "Allow",
   "clipper.connect.allowing": "Allowing…",
