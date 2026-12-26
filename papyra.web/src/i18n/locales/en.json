@@ -352,6 +352,8 @@
   "clipper.settings.shareHow": "Install Papyra to your home screen, then Share from any app and choose it.",
   "clipper.settings.testSample": "A sample bookmark",
   "clipper.settings.shareWhat": "Share to Papyra",
+  "voice.menu": "Voice",
+  "voice.menu.tip": "Speak or record",
   "voice.dictate": "Speak to type",
   "voice.dictate.tip": "Talk, and your words are typed in",
   "voice.record": "Voice note",
@@ -387,7 +389,7 @@
   "help.journal.title": "Journal",
   "help.journal.what": "One page for each day, with moods, reminders, templates and voice.",
   "help.journal.step1": "Open Journal in the sidebar and start writing. It saves by itself.",
-  "help.journal.step2": "Use Speak to type under the page to talk instead of typing.",
+  "help.journal.step2": "To talk instead of typing, choose Voice under the page, then Speak to type.",
   "help.journal.step3": "Use Voice note to keep a recording of your voice on that day.",
   "help.notifications.title": "Notifications",
   "help.notifications.what": "Chooses what Papyra tells you about and where it sends it: email, ntfy, Discord or Telegram.",
@@ -439,7 +441,7 @@
   "help.voice.title": "Voice to text",
   "help.voice.what": "Lets people talk instead of type, and adds a written copy to voice notes. It runs on your server.",
   "help.voice.step1": "Choose your languages and download. This is done once.",
-  "help.voice.step2": "Open a note or your journal and choose Speak to type, then talk. Words appear when you pause.",
+  "help.voice.step2": "Open a note or your journal, choose the microphone, then Speak to type, and talk. Words appear when you pause.",
   "help.voice.step3": "Choose Voice note to keep the recording as well.",
   "help.instance.title": "Server backup",
   "help.instance.what": "Backs up the whole server, including accounts and settings, not only notes.",
@@ -454,5 +456,5 @@
   "help.logs.what": "A record of errors and activity on this server, with personal details removed. Useful when something goes wrong.",
   "help.logs.step1": "Filter the list to find errors.",
   "help.logs.step2": "Choose how long entries are kept.",
-  "help.open": "How to use this"
+  "help.open": "About this page"
 }

@@ -1197,8 +1197,15 @@
   vertical-align: middle;
 }
 
-.settings__help {
+.settings__pagehead {
   display: flex;
-  justify-content: flex-end;
-  margin: -0.6rem -0.6rem var(--space-1) 0;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 2rem;
+  margin: 0 0 var(--space-5);
+}
+.settings__pagetitle {
+  margin: 0;
+  font: 400 1.5rem/1.3 var(--heading);
+  color: var(--text-h);
 }

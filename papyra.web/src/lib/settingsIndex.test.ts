@@ -50,7 +50,7 @@ describe('settingsIndex', () => {
   it('points every section at a heading id that exists', () => {
     // A heading, or a SettingGroup / SettingRow carrying the section's id.
     const anchors = (src: string) => [
-      ...[...src.matchAll(/id="([a-z-]+)" className="settings__subhead"/g)].map(m => m[1]),
+      ...[...src.matchAll(/id="([a-z-]+)" className="settings__subhead[^"]*"/g)].map(m => m[1]),
       ...[...src.matchAll(/<Setting(?:Group|Row)[^>]*?id="([a-z-]+)"/gs)].map(m => m[1]),
     ];
     const ids = new Set([

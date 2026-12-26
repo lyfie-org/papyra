@@ -29,7 +29,7 @@ import { useTodoToday } from '../hooks/useTodoToday';
 import DueMenu from './DueMenu';
 import { useExitBlockShortcut } from '../hooks/useExitBlockShortcut';
 import { PAPYRA_EDITOR_FEATURES, PAPYRA_EDITOR_THEME, PAPYRA_TOOLBAR_LAYOUT, createToolbarItems } from '../lib/editorToolbar';
-import VoiceButtons from './VoiceButtons';
+import VoiceMenu from './VoiceMenu';
 import VoicePanel from './VoicePanel';
 import { useVoice } from '../hooks/useVoice';
 import { useAlwaysShowEditorToolbar } from '../hooks/useEditorToolbar';
@@ -498,7 +498,7 @@ export default function SharedNoteView({
       {((comments.data && collab) || onClose || actions || (canUpload && signedIn)) && (
         <footer className="shared-note__footer">
           {actions && <div className="shared-note__actions">{actions}</div>}
-          {canUpload && signedIn && <VoiceButtons disabled={!lexical} onDictate={dictate} onRecord={record} />}
+          {canUpload && signedIn && <VoiceMenu disabled={!lexical} active={!!voice} onDictate={dictate} onRecord={record} />}
           {comments.data && collab && (
             <CommentsButton count={comments.data.threads.filter(t => !t.resolved).length} pressed={commentsPanel}
               onClick={() => setCommentsPanel(o => !o)} />

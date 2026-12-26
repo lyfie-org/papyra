@@ -17,8 +17,8 @@ export default function InfoButton({ topic }: { topic: HelpTopic }) {
   return (
     <>
       <button ref={button} type="button" className="info-button" aria-haspopup="dialog" aria-expanded={open}
-        onClick={() => setOpen(true)}>
-        <Info size={15} aria-hidden="true" /> {t('help.open')}
+        aria-label={t('help.open')} data-tooltip={t('help.open')} onClick={() => setOpen(true)}>
+        <Info size={18} aria-hidden="true" />
       </button>
       {open && createPortal(<InfoDialog topic={topic} onClose={close} />, document.body)}
     </>

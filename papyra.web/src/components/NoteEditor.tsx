@@ -39,7 +39,7 @@ import { useFocus } from '../hooks/useFocus';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useAlwaysShowEditorToolbar } from '../hooks/useEditorToolbar';
 import VoiceTranscripts from './VoiceTranscripts';
-import VoiceButtons from './VoiceButtons';
+import VoiceMenu from './VoiceMenu';
 import VoicePanel from './VoicePanel';
 import { useVoice } from '../hooks/useVoice';
 import './NoteEditor.css';
@@ -1118,10 +1118,9 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
       {/* Outside the scroll area, so "Drop to attach" covers the whole sheet. */}
       {!isLocked && !history && <MediaDropZone editor={lexicalEditor} sheetRef={sheetRef} />}
       {!isLocked && !history && <VoiceTranscripts editor={lexicalEditor} />}
-      {!isLocked && !history && (
+      {voice && !isLocked && !history && (
         <div className="note-editor__voice">
-          {voice && <VoicePanel voice={voice} editor={lexicalEditor} day={today} sealed={!!note.secure} onClose={closeVoice} />}
-          <VoiceButtons disabled={!lexicalEditor} onDictate={dictate} onRecord={record} />
+          <VoicePanel voice={voice} editor={lexicalEditor} day={today} sealed={!!note.secure} onClose={closeVoice} />
         </div>
       )}
       {!isLocked && !history && <DueMenu editor={lexicalEditor} today={today} />}
@@ -1135,6 +1134,9 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
           focus={focus}
           formattingOpen={toolbarShown}
           onFormatting={() => setToolbarOverride({ scope: toolbarScope, shown: !toolbarShown })}
+          voice={!isLocked && !history
+            ? <VoiceMenu disabled={!lexicalEditor} active={!!voice} onDictate={dictate} onRecord={record} />
+            : null}
           color={note.color}
           onPickColor={(c) => void saveFrontmatter({ color: c })}
           historyOpen={history}

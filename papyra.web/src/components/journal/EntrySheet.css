@@ -205,6 +205,7 @@
   cursor: pointer;
 }
 .journal-sheet__tool:hover:not(:disabled) { border-color: var(--border-hover); color: var(--text-h); }
+.journal-sheet__tool.is-active,
 .journal-sheet__tool[aria-pressed='true'] { background: var(--accent-bg); border-color: var(--accent-border); color: var(--text-h); }
 .journal-sheet__tool:disabled { opacity: 0.45; cursor: default; }
 

@@ -214,9 +214,10 @@ export default function SettingsPage() {
         </div>
 
         <div className="settings__content">
-          {HELP_TOPICS[tab] && (
-            <div className="settings__help"><InfoButton key={tab} topic={HELP_TOPICS[tab]} /></div>
-          )}
+          <header className="settings__pagehead">
+            <h2 className="settings__pagetitle">{t(NAV.find(n => n.id === tab)!.label)}</h2>
+            {HELP_TOPICS[tab] && <InfoButton key={tab} topic={HELP_TOPICS[tab]} />}
+          </header>
           {tab === 'profile' && <ProfileTab user={user} />}
           {tab === 'appearance' && <AppearanceTab />}
           {tab === 'journal' && <JournalSettingsPanel />}
@@ -1315,7 +1316,7 @@ function SyncTab() {
 
   return (
     <div className="settings__panel">
-      <h2 id="git-backup" className="settings__subhead">{t('settings.git.title')}</h2>
+      <h2 id="git-backup" className="settings__subhead settings__subhead--hidden">{t('settings.git.title')}</h2>
       <p className="settings__hint">{t('settings.git.hint')}</p>
 
       <GitSetupGuide />

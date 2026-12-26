@@ -45,7 +45,7 @@ import { placeCaretNear } from '../../lib/nearestCaret';
 import { createJournalSlashCommands } from '../../lib/journalSlash';
 import { canRecordVoice } from '../../lib/journalVoice';
 import { useVoice } from '../../hooks/useVoice';
-import VoiceButtons from '../VoiceButtons';
+import VoiceMenu from '../VoiceMenu';
 import VoicePanel from '../VoicePanel';
 import VoiceTranscripts from '../VoiceTranscripts';
 import TodoPicker from './TodoPicker';
@@ -557,9 +557,6 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
 
       <footer className="journal-sheet__foot">
         <div className="journal-sheet__foot-left">
-          {!locked && !history && !readOnly && (
-            <VoiceButtons disabled={!lexicalEditor} onDictate={startDictation} onRecord={startVoice} />
-          )}
           {words !== null && !locked && (
             <span className="journal-sheet__words">{words} {words === 1 ? 'word' : 'words'}</span>
           )}
@@ -573,6 +570,10 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
             onClick={() => setToolbarOverride({ scope: toolbarScope, shown: !toolbarShown })}
             aria-pressed={toolbarShown} disabled={readOnly || locked}
           >Format</button>
+          {!locked && !history && !readOnly && (
+            <VoiceMenu labelled className="journal-sheet__tool" disabled={!lexicalEditor} active={!!voice}
+              onDictate={startDictation} onRecord={startVoice} />
+          )}
           {!focus && entry?.exists && !entry.trashed && !readOnly && !history && (!entry.locked || unlocked) && (
             <BusyButton
               type="button" className="journal-sheet__tool" busyLabel={entry.locked ? 'Unlocking…' : 'Locking…'}

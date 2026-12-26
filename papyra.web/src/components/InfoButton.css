@@ -2,17 +2,16 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-1);
-  padding: var(--space-1) var(--space-3);
-  font: 500 var(--fs-xs)/1.4 var(--sans);
-  white-space: nowrap;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  background: var(--surface);
-  color: var(--text-h);
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
   cursor: pointer;
 }
-.info-button:hover { border-color: var(--border-hover); background: var(--accent-bg); }
+.info-button:hover { color: var(--text-h); background: var(--accent-bg); }
 .info-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .info-scrim {

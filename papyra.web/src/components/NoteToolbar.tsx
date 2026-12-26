@@ -29,6 +29,7 @@ interface Props {
    */
   canToggleSecure: boolean;
   onToggleSecure: () => void;
+  voice?: ReactNode;
   /** The comments button, when comments are on for this note. */
   comments?: ReactNode;
   /**
@@ -51,6 +52,7 @@ export default function NoteToolbar({
   secure,
   canToggleSecure,
   onToggleSecure,
+  voice,
   comments,
   focus = false,
 }: Props) {
@@ -76,6 +78,8 @@ export default function NoteToolbar({
       >
         <Type size={18} />
       </button>
+
+      {voice}
 
       <div className="note-toolbar__palette-wrap" ref={paletteRef}>
         <button
