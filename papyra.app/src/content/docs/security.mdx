@@ -24,6 +24,10 @@ plainly what it does and does not do, so you can decide how to run it.
   device" skips the code on that browser for 30 days.
 - Sensitive actions (exporting your notes, creating an API key, changing your
   email, deleting the account) ask for a fresh code as well.
+- A password reset link uses the **public URL** from the email settings. If it is
+  blank, it uses the address an administrator last opened Papyra at, never the
+  address in the reset request. Set the public URL if your server has more than
+  one address.
 
 ## Isolation between accounts
 

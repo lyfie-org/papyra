@@ -144,3 +144,8 @@ public static class SmtpKeys
     /// <summary>Absolute base URL used to build links in emails (reset, invite).</summary>
     public const string PublicUrl = "smtp.publicUrl";
 }
+
+public static class ServerKeys
+{
+    public const string KnownOrigin = "server.knownOrigin";
+}

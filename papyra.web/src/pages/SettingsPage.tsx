@@ -704,6 +704,8 @@ function SecurityTab() {
 
 // ── Data & Storage ───────────────────────────────────────────────────────────────
 function DataTab() {
+  const t = useT();
+  const isAdmin = useAuth().user?.role === 'Admin';
   const { data: settings, isLoading } = useSettings();
   const update = useUpdateSettings();
   const [picked, setProvider] = useState<ImportProvider>('obsidian');
@@ -832,11 +834,11 @@ function DataTab() {
       <EncryptedBackupSection />
 
       <h2 id="trash-retention" className="settings__subhead">Trash auto-delete</h2>
-      <p className="settings__hint">“Delete immediately” can’t be undone.</p>
+      <p className="settings__hint">{isAdmin ? '“Delete immediately” can’t be undone.' : t('settings.trash.adminOnly')}</p>
       <label className="settings__field settings__field--inline">Permanently delete trashed notes
         <select
           className="settings__select"
-          disabled={isLoading || update.isPending}
+          disabled={!isAdmin || isLoading || update.isPending}
           value={settings?.trashRetentionDays ?? 30}
           onChange={e => update.mutate({ trashRetentionDays: Number(e.target.value) })}
         >

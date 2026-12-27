@@ -63,8 +63,13 @@ to check, rather than returning a bare gateway error.
 ## Personal access tokens
 
 **Settings → API Keys** creates tokens for scripts and integrations. A token
-inherits the permissions and the folder of the account that created it, so it can
-reach that person's notes and nothing else.
+works in the folder of the account that created it, so it can reach that person's
+notes and nothing else.
+
+A token cannot run the account or the server, even one an administrator made.
+Sign-in and profile settings, API keys, webhooks, backups and Git backup,
+notification services, journal imports and every administrator page need you
+signed in.
 
 Tokens are stored hashed, so Papyra shows the value once, at creation, and never
 again. Send it as `X-API-Key` or `Authorization: Bearer`. See the

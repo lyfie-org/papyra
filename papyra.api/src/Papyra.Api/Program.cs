@@ -1281,6 +1281,14 @@ app.Use(async (context, next) =>
                 statusCode: StatusCodes.Status403Forbidden).ExecuteAsync(context);
             return;
         }
+        if (ApiKeyReach.NeedsSignIn(context.Request.Method, path))
+        {
+            await Results.Json(
+                new { error = "This needs you signed in, not an API key.", code = "key_forbidden" },
+                statusCode: StatusCodes.Status403Forbidden).ExecuteAsync(context);
+            return;
+        }
+        context.User = ApiKeyReach.WithoutRoles(context.User);
     }
     await next();
 });
@@ -1890,7 +1898,7 @@ auth.MapGet("/login/sso/{id?}", async (string? id, HttpContext http, InstanceCon
 //   • redemption is single-use and marks the row before the password changes.
 auth.MapPost("/forgot-password", async (
     ForgotPasswordRequest body, AppDbContext db, EmailSender email,
-    HttpContext http, CancellationToken ct) =>
+    ILogger<Program> logger, CancellationToken ct) =>
 {
     var identifier = body.UsernameOrEmail?.Trim() ?? string.Empty;
 
@@ -1906,6 +1914,12 @@ auth.MapPost("/forgot-password", async (
         u => u.Username == identifier || u.Email == identifier, ct);
     if (user is null || string.IsNullOrWhiteSpace(user.Email) || user.DisabledUtc is not null) return vague;
 
+    if (email.TrustedOrigin is not { } origin)
+    {
+        logger.LogWarning("A password reset was asked for, but no email was sent: an administrator needs to open Papyra once, or set the public URL under email settings.");
+        return vague;
+    }
+
     var (token, hash) = NewAuthToken();
     db.AuthTokens.Add(new AuthToken
     {
@@ -1920,7 +1934,7 @@ auth.MapPost("/forgot-password", async (
     });
     await db.SaveChangesAsync(ct);
 
-    var link = $"{email.PublicUrl(http.PublicOrigin())}/reset-password?token={token}";
+    var link = $"{origin}/reset-password?token={token}";
     email.NotifyInBackground(
         user, NotificationCatalog.PasswordReset,
         "Reset your Papyra password",
@@ -2032,6 +2046,8 @@ auth.MapGet("/me", async (HttpContext http, AppDbContext db, StepUpService stepU
     if (user is null)
         return Results.Json(new { error = "Not authenticated." },
             statusCode: StatusCodes.Status401Unauthorized);
+
+    await RememberAdminOriginAsync(http, user.Role, ct);
 
     var hasTotp = await totp.HasAnyAsync(user.Id, ct);
     return Results.Ok(new
@@ -3587,11 +3603,12 @@ smtpAdmin.MapGet("/", async (InstanceConfigStore config, CancellationToken ct) =
     });
 });
 
-smtpAdmin.MapPut("/", async (SmtpConfigWrite body, InstanceConfigStore config, CancellationToken ct) =>
+smtpAdmin.MapPut("/", async (SmtpConfigWrite body, InstanceConfigStore config, HttpContext http, CancellationToken ct) =>
 {
     var (values, problem) = SmtpValues(body);
     if (problem is not null) return Results.BadRequest(new { error = problem });
     await config.SetAsync(values!, ct);
+    await RememberAdminOriginAsync(http, "Admin", ct);
     return Results.NoContent();
 })
     .WithSummary("Configure outbound email (admin)");
@@ -5058,7 +5075,8 @@ settings.MapPut("/", async (SettingsRequest body, AppDbContext db, CancellationT
     else row.Value = body.TrashRetentionDays.ToString();
     await db.SaveChangesAsync(ct);
     return Results.Ok(new { trashRetentionDays = body.TrashRetentionDays });
-});
+})
+    .RequireAuthorization(p => p.RequireRole("Admin"));
 
 // ── Snapshots (version history & recovery) ──────────────────────────────────────
 // Throttled, age-pruned timestamped copies under the user's hidden .papyra dir.
@@ -6230,7 +6248,7 @@ accessRequests.MapPost("/", async (
     if (owner is not null)
     {
         var who = await db.Users.Where(u => u.Id == uid).Select(u => u.Username).FirstOrDefaultAsync(ct);
-        var url = email.PublicUrl(http.PublicOrigin());
+        var url = email.LinkOrigin(http.PublicOrigin());
         var verb = access == "edit" ? "edit" : "view";
         var name = string.IsNullOrWhiteSpace(note.Title) ? "Untitled" : note.Title;
         email.NotifyInBackground(owner, NotificationCatalog.AccessRequested,
@@ -7723,7 +7741,7 @@ static async Task AnnounceShare(
     var eventId = kind == "access_approved" ? NotificationCatalog.AccessAnswered : NotificationCatalog.Shared;
     var who = sharer.FindFirstValue(ClaimTypes.Name) ?? "Someone";
     var name = string.IsNullOrWhiteSpace(title) ? "Untitled" : title;
-    var url = email.PublicUrl(http.PublicOrigin());
+    var url = email.LinkOrigin(http.PublicOrigin());
     var role = access == "edit" ? "can edit" : "can view";
     var (subject, lead) = kind switch
     {
@@ -8256,6 +8274,15 @@ static IResult AccountDisabled() => Results.Json(
 
 // SQLite hands DateTime back unmarked; the API always means UTC.
 static DateTime? AsUtc(DateTime? value) => value is { } v ? DateTime.SpecifyKind(v, DateTimeKind.Utc) : null;
+
+static async Task RememberAdminOriginAsync(HttpContext http, string role, CancellationToken ct)
+{
+    if (role != "Admin" || IsApiKey(http.User) || http.User.Identity?.IsAuthenticated != true) return;
+    var config = http.RequestServices.GetRequiredService<InstanceConfigStore>();
+    var origin = http.PublicOrigin();
+    if (config.GetOrEmpty(ServerKeys.KnownOrigin) != origin)
+        await config.SetAsync(new Dictionary<string, string?> { [ServerKeys.KnownOrigin] = origin }, ct);
+}
 
 // When/browser/address rows for a security email about something done in a request.
 static EmailDetail[] RequestDetails(User user, HttpContext http) =>

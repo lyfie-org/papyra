@@ -36,6 +36,7 @@
   "settings.nav.ai": "AI",
   "settings.nav.jobs": "Jobs",
   "settings.nav.logs": "Logs",
+  "settings.trash.adminOnly": "Your administrator sets this for everyone on the server.",
   "settings.git.title": "Git backup",
   "settings.git.hint": "A copy of your notes on GitHub or another Git host. Every change is kept.",
   "settings.mail.title": "Mail server",
