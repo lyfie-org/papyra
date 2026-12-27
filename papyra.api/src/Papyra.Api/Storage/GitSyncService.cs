@@ -288,17 +288,72 @@ public sealed class GitSyncService : BackgroundService
         if (branches.Count == 0) return "That repository is empty — there is no backup in it yet.";
         if (!branches.Contains(branch))
             return $"There is no branch called \"{branch}\" in that repository. It has: {string.Join(", ", branches.Take(8))}.";
+        var download = Path.TrimEndingDirectorySeparator(dest) + "-repo";
         try
         {
-            var options = new CloneOptions { BranchName = branch, Checkout = true };
+            var options = new CloneOptions { BranchName = branch, IsBare = true, Checkout = false };
             options.FetchOptions.CredentialsProvider = (_, _, _) =>
                 new UsernamePasswordCredentials { Username = "x-access-token", Password = token ?? string.Empty };
-            Repository.Clone(remoteUrl, dest, options);
+            Repository.Clone(remoteUrl, download, options);
+            using var repo = new Repository(download);
+            if ((repo.Branches[branch] ?? repo.Branches[$"origin/{branch}"])?.Tip is not { } tip)
+                return "That repository is empty — there is no backup in it yet.";
+            WriteOrdinaryFiles(tip.Tree, dest, depth: 0);
             return null;
         }
         catch (LibGit2SharpException ex)
         {
             return $"The repository couldn't be downloaded: {ex.Message}";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return $"The repository's files couldn't be written: {ex.Message}";
+        }
+        finally
+        {
+            DeleteDownload(download);
+        }
+    }
+
+    private static void WriteOrdinaryFiles(Tree tree, string folder, int depth)
+    {
+        if (depth > 32) throw new InvalidDataException("Its folders are nested too deeply.");
+        Directory.CreateDirectory(folder);
+        foreach (var entry in tree)
+        {
+            if (!IsPlainName(entry.Name)) continue;
+            var path = Path.Combine(folder, entry.Name);
+            if (entry.Mode == Mode.Directory)
+            {
+                WriteOrdinaryFiles((Tree)entry.Target, path, depth + 1);
+            }
+            else if (entry.Mode is Mode.NonExecutableFile or Mode.NonExecutableGroupWritableFile or Mode.ExecutableFile)
+            {
+                using var from = ((Blob)entry.Target).GetContentStream();
+                using var to = File.Create(path);
+                from.CopyTo(to);
+            }
+        }
+    }
+
+    private static bool IsPlainName(string name) =>
+        name is not ("" or "." or "..")
+        && !name.Equals(".git", StringComparison.OrdinalIgnoreCase)
+        && Path.GetFileName(name) == name
+        && !name.Contains('\0');
+
+    private static void DeleteDownload(string dir)
+    {
+        if (!Directory.Exists(dir)) return;
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+                File.SetAttributes(file, FileAttributes.Normal);
+            Directory.Delete(dir, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return;
         }
     }
 
