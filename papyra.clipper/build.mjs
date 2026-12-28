@@ -49,7 +49,7 @@ const targets = {
       gecko: {
         id: 'clipper@papyra.app',
         strict_min_version: '140.0',
-        data_collection_permissions: { required: ['websiteContent', 'browsingActivity'] },
+        data_collection_permissions: { required: ['websiteContent', 'browsingActivity', 'personalCommunications'] },
       },
       gecko_android: { strict_min_version: '142.0' },
     },
