@@ -10,6 +10,48 @@ release that remains.
 
 <!-- new releases are inserted directly below this line -->
 
+## [1.3.0] - 2026-12-28
+
+- fix(site): keep the demo out of search and tidy search metadata (4c5195a)
+- ci(scan): write the empty report after taking ownership of it (e699f3e)
+- fix(clipper): stop listing the Firefox build for Android (3980e13)
+- fix(clipper): declare chat messages in Firefox data collection (720cccc)
+- docs(site): show 1.3.0 features as shipped and refresh the API reference (55bc7ea)
+- fix(security): keep API keys off account and server routes (80138e3)
+- fix(backup): restore only ordinary files from a git repository (b8df7f6)
+- fix(demo): answer the single sign-on settings in the current shape (1cdad7d)
+- fix(web): move page help beside the settings title and voice into the toolbar (59fbdb8)
+- fix(deps): update YamlDotNet, vite and parse5 to clear advisories (8117c6d)
+- feat(clipper): read chats, threads and documents properly, new popup and setup (786c5f5)
+- feat(voice): speak to type, voice notes from any note, simpler setup (17da58b)
+- feat(todo): due menu, safer item removal and shared-list reminders (45245d6)
+- fix(journal): keep Format and the mood buttons in focus mode (d84411e)
+- fix(web): keep offline edits on screen so later ones don't overwrite them (c791f31)
+- fix(vault): seal attachment text of locked notes (69d375e)
+- docs: describe voice notes (00cc4a2)
+- ci(release): reinstall system packages on every release build (408509b)
+- fix(deps): update to .NET 10.0.16 and clear the cryptography advisory (2ce4791)
+- feat(capture): transcribe voice messages from the bots (20ef336)
+- feat(speech): optional external transcription service (14db3da)
+- feat(speech): voice notes setting and transcript button (8f4f5d8)
+- feat(speech): download a speech model and transcribe in Docker (f8dd1a5)
+- fix(search): keep hidden journal days from using up the result limit (716bfe0)
+- docs(capture): guide and release notes for capture by message (3d41f0e)
+- feat(capture): capture settings under each notification service (9640596)
+- feat(capture): accept Discord direct messages (2a1f2e1)
+- feat(capture): accept messages from Telegram and ntfy (4e3cb56)
+- feat(capture): route chat messages into notes, to-dos and the journal (19d73f9)
+- docs(clipper): web clipper guide, privacy statement and release zips (a30a7c3)
+- feat(clipper): Clipper settings page and Share to Papyra (f345da8)
+- feat(clipper): browser extension for saving pages to Papyra (5d42185)
+- feat(clip): save pages to Papyra with a save-only API key (d44aa38)
+- fix(todo): keep item text out of reminder subjects, make /due work (ea652b8)
+- feat(todo): due dates in the To Do page, journal and editor (77e79cd)
+- feat(todo): remind people about due to-dos (5002c13)
+- feat(todo): list dated to-do items at /api/todos/due (b53952a)
+- feat(todo): read due dates from checklist items (167d606)
+- ci(release): upload scan reports only when they have content (9c04e45)
+
 ## [1.2.1] - 2026-12-08
 
 - ci: remove the PR title check (a03f1af)
