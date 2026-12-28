@@ -4,13 +4,11 @@
 # is meant to be read: by search engines, by AI assistants, by anyone.
 # Plain-text versions of the whole site: /llms.txt and /llms-full.txt
 #
-# The one exception is /demo/: a copy of the app running on fake data. It is
-# not content, its deep links are served with a 404 status by design, and
-# indexing it would put a fake vault in search results next to the real docs.
+# /demo/ (the app running on fake data) is kept out of search results by a
+# noindex header in _headers, which crawlers can only see if they may fetch it.
 
 User-agent: *
 Allow: /
-Disallow: /demo/
 
 # AI crawlers and assistants are explicitly welcome.
 User-agent: GPTBot
@@ -33,6 +31,5 @@ User-agent: cohere-ai
 User-agent: DuckAssistBot
 User-agent: MistralAI-User
 Allow: /
-Disallow: /demo/
 
 Sitemap: https://papyra.app/sitemap-index.xml
