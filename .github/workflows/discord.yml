@@ -88,7 +88,18 @@ jobs:
           rel=$(gh release view "$tag" --repo "$REPO" --json tagName,name,body,url,isPrerelease)
 
           jq -n --argjson rel "$rel" --arg repo "$REPO" '
-            (($rel.body // "") | gsub("\r"; "")) as $text
+            def markdown:
+              gsub("\r"; "")
+              | gsub("<!--[\\s\\S]*?-->"; "")
+              | gsub("<img\\b[^>]*>"; "")
+              | gsub("<a\\b[^>]*?href=\"(?<u>[^\"]*)\"[^>]*>(?<t>[\\s\\S]*?)</a>"; "[\(.t)](\(.u))")
+              | gsub("<h[1-6]\\b[^>]*>\\s*(?<t>[\\s\\S]*?)\\s*</h[1-6]>"; "**\(.t)**")
+              | gsub("<p\\b[^>]*>\\s*(?<t>[\\s\\S]*?)\\s*</p>"; .t)
+              | gsub("</?(p|div|br|details|summary|sub|sup|picture|source)\\b[^>]*>"; "")
+              | gsub("\n{3,}"; "\n\n")
+              | sub("^\\s+"; "")
+              | sub("\\s+$"; "");
+            (($rel.body // "") | markdown) as $text
             | {
                 allowed_mentions: {parse: []},
                 content: ("Papyra **" + $rel.tagName + "** is out" + (if $rel.isPrerelease then " (pre-release)" else "" end)),
@@ -97,7 +108,7 @@ jobs:
                   url: $rel.url,
                   description: (
                     if ($text | length) > 1800
-                    then $text[0:1800] + "…\n\n[Read the full notes](" + $rel.url + ")"
+                    then ($text[0:1800] | sub("\n[^\n]*$"; "")) + "\n\n…\n\n[Read the full notes](" + $rel.url + ")"
                     else $text end),
                   color: 8039050,
                   footer: {text: $repo}
