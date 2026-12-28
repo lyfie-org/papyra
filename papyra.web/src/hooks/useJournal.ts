@@ -17,6 +17,7 @@ export function useJournalToday() {
   return useQuery<JournalToday>({
     queryKey: [...JOURNAL_KEY, 'today'],
     queryFn: fetchToday,
+    networkMode: 'always',
     // The date can roll over while a tab sits open; never trust an old answer for long.
     staleTime: 60_000,
     retry: 1,

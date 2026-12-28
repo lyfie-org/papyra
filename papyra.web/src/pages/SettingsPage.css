@@ -1196,3 +1196,16 @@
   letter-spacing: 0.02em;
   vertical-align: middle;
 }
+
+.settings__pagehead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: 2rem;
+  margin: 0 0 var(--space-5);
+}
+.settings__pagetitle {
+  margin: 0;
+  font: 400 1.5rem/1.3 var(--heading);
+  color: var(--text-h);
+}

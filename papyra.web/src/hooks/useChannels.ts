@@ -56,7 +56,7 @@ export class ApiError extends Error {
   }
 }
 
-async function send<T>(method: string, url: string, body?: unknown): Promise<T> {
+export async function send<T>(method: string, url: string, body?: unknown): Promise<T> {
   const res = await fetch(url, {
     method,
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
@@ -70,6 +70,7 @@ async function send<T>(method: string, url: string, body?: unknown): Promise<T> 
 export const DESTINATIONS_KEY = ['notification-destinations'] as const;
 export const CHANNEL_ADMIN_KEY = ['channel-admin'] as const;
 const NOTIFY_KEY = ['notification-prefs'] as const;
+export const CAPTURE_KEY = ['capture'] as const;
 
 // ── A person's own destinations ───────────────────────────────────────────────
 
@@ -86,6 +87,7 @@ function useRefresh() {
   const qc = useQueryClient();
   return () => Promise.all([
     qc.invalidateQueries({ queryKey: DESTINATIONS_KEY }),
+    qc.invalidateQueries({ queryKey: CAPTURE_KEY }),
     // The per-event columns depend on what is connected.
     qc.invalidateQueries({ queryKey: NOTIFY_KEY }),
   ]);

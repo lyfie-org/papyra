@@ -47,10 +47,31 @@ function create(channel: Destination['channel'], kind: string, label: string): D
   return made;
 }
 
+const captureChoices = new Map<string, { accept: boolean; target: string; todoNoteId: string | null }>();
+
+function demoCapture(channel: string) {
+  const d = destinations.find((x) => x.channel === channel);
+  const direct = channel !== 'discord' || d?.kind === 'dm';
+  const linked = !!d && d.verified && d.enabled && direct;
+  const choice = captureChoices.get(channel) ?? { accept: false, target: 'inbox', todoNoteId: null };
+  const sendTo = !linked ? null : channel === 'ntfy' ? 'https://ntfy.sh/papyra-demo-topic-in' : channel === 'discord' ? 'PapyraBot' : null;
+  return { channel, serverOn: true, linked, ...choice, sendTo, problem: d && !direct ? 'needs_direct' : null, recent: [] };
+}
+
 const find = (match: RegExpMatchArray) => destinations.find((d) => d.id === Number(match[1]));
 
 export function channelRoutes(): Route[] {
   return [
+    ['GET', /^\/api\/capture$/, () => json({ channels: DEMO_AVAILABLE_CHANNELS.map(demoCapture) })],
+    ['PUT', /^\/api\/capture\/(\w+)$/, async ({ match, body }) => {
+      const patch = (await body()) as { accept?: boolean; target?: string; todoNoteId?: string };
+      const now = demoCapture(match[1]);
+      captureChoices.set(match[1], {
+        accept: patch.accept ?? now.accept, target: patch.target ?? now.target,
+        todoNoteId: patch.todoNoteId === undefined ? now.todoNoteId : patch.todoNoteId || null,
+      });
+      return noContent();
+    }],
     ['GET', /^\/api\/notifications\/destinations$/, () =>
       json({
         available: DEMO_AVAILABLE_CHANNELS, discord: { webhook: true, dm: true },

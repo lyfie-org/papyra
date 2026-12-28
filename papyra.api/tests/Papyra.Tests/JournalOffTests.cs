@@ -157,6 +157,27 @@ public sealed class JournalOffTests
     });
 
     [Fact]
+    public Task HiddenJournalDays_DoNotUseUpTheSearchLimit() => WithAppAsync(async app =>
+    {
+        var filler = string.Join(' ', Enumerable.Repeat("lantern", 60));
+        string[] noteIds = ["n1", "n2", "n3"];
+        foreach (var noteId in noteIds)
+            await app.Client.PutAsJsonAsync($"/api/notes/{noteId}", new NoteWrite(noteId, null, null, false, false, $"quokka {filler}"));
+        for (var i = 0; i < 60; i++) await PutDay(app.Client, app.Day(i), new { body = "quokka quokka" });
+        var key = KeyClient(app, await NewKeyAsync(app, "notes"));
+
+        static async Task<string[]> SearchIds(HttpClient c) =>
+            (await c.GetFromJsonAsync<JsonElement>("/api/search?q=quokka")).EnumerateArray()
+                .Select(h => h.GetProperty("id").GetString()!).ToArray();
+
+        Assert.Equal(50, (await SearchIds(app.Client)).Length);
+        Assert.Equal(noteIds, (await SearchIds(key)).Order());
+
+        await Switch(app.Client, false);
+        Assert.Equal(noteIds, (await SearchIds(app.Client)).Order());
+    });
+
+    [Fact]
     public void TheReminder_IsOnlyWanted_WhenTheJournalIsOnAndAReminderWasAsked()
     {
         Assert.True(JournalReminderJob.Wanted(new JournalPrefs { ReminderOn = true }));

@@ -264,7 +264,7 @@ public static partial class CommentEndpoints
 
         var author = await db.Users.Where(u => u.Id == comment.AuthorId).Select(u => u.Username).FirstAsync(ct);
         var recipients = await db.Users.Where(u => told.Keys.Contains(u.Id)).ToListAsync(ct);
-        var url = email.PublicUrl(http.PublicOrigin());
+        var url = email.LinkOrigin(http.PublicOrigin());
         foreach (var r in recipients)
         {
             await hub.Clients.User(r.Id.ToString()).SendAsync("NotificationsChanged", ct);

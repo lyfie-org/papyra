@@ -1,7 +1,14 @@
 import { describe, it, expect } from 'vitest';
-import { columnsFor, pack, indexFromPoint, neighborsAt, GAP } from './noteGridLayout';
+import { columnsFor, pack, indexFromPoint, neighborsAt, GAP, TODO_MIN_COL } from './noteGridLayout';
 
 describe('columnsFor', () => {
+  it('gives to-do lists fewer, wider columns', () => {
+    expect(columnsFor(1000, TODO_MIN_COL).cols).toBe(2);
+    expect(columnsFor(1000, TODO_MIN_COL).colW).toBeGreaterThan(columnsFor(1000).colW);
+    expect(columnsFor(1100, TODO_MIN_COL).cols).toBe(3);
+    expect(columnsFor(360, TODO_MIN_COL).cols).toBe(1);
+  });
+
   it('uses ~250px columns and never fewer than 1', () => {
     expect(columnsFor(0).cols).toBe(1);
     expect(columnsFor(300).cols).toBe(1);

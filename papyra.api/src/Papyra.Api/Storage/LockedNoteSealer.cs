@@ -21,13 +21,20 @@ public sealed class LockedNoteSealer
     private readonly VaultState _state;
     private readonly WriteRing _writeRing;
     private readonly CollabStateStore? _collabStates;
+    private readonly MediaTextStore _texts;
+    private readonly MediaReferences _refs;
+    private readonly LockedNoteCipher _cipher;
     private readonly IConfiguration _config;
     private readonly string _contentRoot;
     private readonly ILogger<LockedNoteSealer> _logger;
 
     public LockedNoteSealer(MarkdownStorageService storage, VaultState state, WriteRing writeRing,
+        MediaTextStore texts, MediaReferences refs, LockedNoteCipher cipher,
         IConfiguration config, IHostEnvironment env, ILogger<LockedNoteSealer> logger, CollabStateStore? collabStates = null)
     {
+        _texts = texts;
+        _refs = refs;
+        _cipher = cipher;
         _storage = storage;
         _state = state;
         _writeRing = writeRing;
@@ -35,6 +42,24 @@ public sealed class LockedNoteSealer
         _contentRoot = env.ContentRootPath;
         _logger = logger;
         _collabStates = collabStates;
+        state.LockedNoteStored += (uid, note) => SealAttachmentText(uid, _refs.Of(note));
+    }
+
+    public void SealAttachmentText(string uid, IEnumerable<string>? names = null)
+    {
+        try
+        {
+            var open = (names ?? _texts.Names(uid)).Where(name => _texts.HasOpenText(uid, name)).ToList();
+            if (open.Count == 0) return;
+            var shown = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var note in _state.SnapshotAll(uid))
+                if (!note.Secure && !note.Trashed) shown.UnionWith(_refs.Of(note));
+            foreach (var name in open.Where(name => !shown.Contains(name))) _texts.Seal(uid, name);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
+        {
+            _logger.LogWarning(ex, "Could not seal attachment text for user {Uid}", uid);
+        }
     }
 
     /// <summary>
@@ -64,6 +89,7 @@ public sealed class LockedNoteSealer
     public async Task<int> SealHistoryAsync(string uid, string noteId, CancellationToken ct)
     {
         _collabStates?.Delete(uid, noteId);
+        SealAttachmentText(uid);
         if (!PathGuard.IsValidNoteId(noteId)) return 0;
         var dir = Path.Combine(PapyraPaths.UserSnapshotsDir(_config, _contentRoot, uid), noteId);
         return await SealVersionsAsync(dir, everyVersion: true, ct);
@@ -100,6 +126,7 @@ public sealed class LockedNoteSealer
                 }
             }
 
+            if (locked.Count > 0 || _cipher.HasKeys(uid)) SealAttachmentText(uid);
             if (historyDone) continue;
             try
             {

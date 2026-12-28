@@ -9,7 +9,8 @@ import { fetchNotesMerged } from '../lib/notesApi';
 export function useNotes() {
   return useQuery<Note[]>({
     queryKey: ['notes'],
-    queryFn: fetchNotesMerged,
+    queryFn: ({ client, queryKey }) => fetchNotesMerged(client.getQueryData<Note[]>(queryKey)),
+    networkMode: 'always',
     // Offline the query function throws only on a cold cache-less boot; retrying
     // in a tight loop there would just spin.
     retry: 1,

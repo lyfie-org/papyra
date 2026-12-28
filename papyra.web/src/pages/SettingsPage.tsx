@@ -3,10 +3,10 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   User as UserIcon, Palette, Database, Info, Camera,
-  Sun, Moon, Monitor, Upload, Download, KeyRound, Copy, Trash2, Lock, ShieldAlert,
+  Sun, Moon, Monitor, Upload, Download, KeyRound, Scissors, Copy, Trash2, Lock, ShieldAlert,
   Fingerprint, CheckCircle2, GitBranch, AlertTriangle, Bell, Mail, KeySquare, Send, UserPlus,
   Sparkles, Play, Cog, LockOpen, Eye, LogOut, X, Users, ScrollText, Repeat, Clock, Hand, BookOpen, FileText,
-  DatabaseBackup, BellRing,
+  DatabaseBackup, BellRing, Mic,
 } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { useDismiss } from '../hooks/useDismiss';
@@ -16,6 +16,9 @@ import {
   useSendTestEmail, useInviteUser,
 } from '../hooks/useInstanceConfig';
 import ChannelCards from '../components/ChannelCards';
+import VoiceAdminPanel from '../components/VoiceAdminPanel';
+import InfoButton from '../components/InfoButton';
+import { HELP_TOPICS } from '../lib/helpTopics';
 import ChannelsAdminPanel from '../components/ChannelsAdminPanel';
 import NotificationSettings from '../components/NotificationSettings';
 import UsersPanel from './ManageUsersPage';
@@ -39,6 +42,7 @@ import { useNotes } from '../hooks/useNotes';
 import { useTheme, type ThemePreference } from '../hooks/useTheme';
 import { isValidTime } from '../lib/themeSchedule';
 import { setAlwaysShowEditorToolbar, useAlwaysShowEditorToolbar } from '../hooks/useEditorToolbar';
+import { setAskBeforeRemoving, useAskBeforeRemoving } from '../hooks/useAskBeforeRemoving';
 import { clearSessionData } from '../lib/session';
 import { AI_ENABLED } from '../lib/features';
 import { useConfirm } from '../lib/confirmContext';
@@ -72,6 +76,7 @@ import { requestEmailCode } from '../lib/emailCode';
 import SsoSettings from '../components/SsoGuide';
 import AccountDetails from '../components/AccountDetails';
 import SettingRow, { SettingGroup } from '../components/SettingRow';
+import ClipperSettings from '../components/ClipperSettings';
 import NavOrderSetting from '../components/NavOrderSetting';
 import SessionsSection from '../components/SessionsSection';
 import RenameForm from '../components/RenameForm';
@@ -94,12 +99,14 @@ const NAV: { id: Tab; label: MessageKey; icon: typeof UserIcon }[] = [
   { id: 'security', label: 'settings.nav.security', icon: Fingerprint },
   { id: 'data', label: 'settings.nav.data', icon: Database },
   { id: 'keys', label: 'settings.nav.keys', icon: KeyRound },
+  { id: 'clipper', label: 'settings.nav.clipper', icon: Scissors },
   { id: 'sync', label: 'settings.nav.sync', icon: GitBranch },
   { id: 'about', label: 'settings.nav.about', icon: Info },
   { id: 'users', label: 'settings.nav.users', icon: Users },
   { id: 'sso', label: 'settings.nav.sso', icon: KeySquare },
   { id: 'email', label: 'settings.nav.email', icon: Mail },
   { id: 'channels', label: 'settings.nav.channels', icon: BellRing },
+  { id: 'voice', label: 'settings.nav.voice', icon: Mic },
   { id: 'instance', label: 'settings.nav.instance', icon: DatabaseBackup },
   { id: 'ai', label: 'settings.nav.ai', icon: Sparkles },
   { id: 'jobs', label: 'settings.nav.jobs', icon: Cog },
@@ -207,6 +214,10 @@ export default function SettingsPage() {
         </div>
 
         <div className="settings__content">
+          <header className="settings__pagehead">
+            <h2 className="settings__pagetitle">{t(NAV.find(n => n.id === tab)!.label)}</h2>
+            {HELP_TOPICS[tab] && <InfoButton key={tab} topic={HELP_TOPICS[tab]} />}
+          </header>
           {tab === 'profile' && <ProfileTab user={user} />}
           {tab === 'appearance' && <AppearanceTab />}
           {tab === 'journal' && <JournalSettingsPanel />}
@@ -214,11 +225,13 @@ export default function SettingsPage() {
           {tab === 'security' && <SecurityTab />}
           {tab === 'data' && <DataTab />}
           {tab === 'keys' && <KeysTab />}
+          {tab === 'clipper' && <ClipperSettings />}
           {tab === 'sync' && <SyncTab />}
           {tab === 'users' && isAdmin && <UsersPanel />}
           {tab === 'sso' && isAdmin && <SsoTab />}
           {tab === 'email' && isAdmin && <EmailTab />}
           {tab === 'channels' && isAdmin && <ChannelsAdminPanel />}
+          {tab === 'voice' && isAdmin && <VoiceAdminPanel />}
           {tab === 'instance' && isAdmin && <InstanceBackupPanel />}
           {tab === 'ai' && isAdmin && AI_ENABLED && <AiTab />}
           {tab === 'jobs' && isAdmin && <JobsTab />}
@@ -457,6 +470,8 @@ function ThemeScheduleFields() {
 function AppearanceTab() {
   const { preference, setPreference } = useTheme();
   const alwaysShowToolbar = useAlwaysShowEditorToolbar();
+  const askBeforeRemoving = useAskBeforeRemoving();
+  const t = useT();
   const options: { id: ThemePreference; label: string; icon: typeof Sun }[] = [
     { id: 'light', label: 'Light', icon: Sun },
     { id: 'dark', label: 'Dark', icon: Moon },
@@ -495,6 +510,17 @@ function AppearanceTab() {
           onChange={e => setAlwaysShowEditorToolbar(e.target.checked)}
         />
         Always show the formatting toolbar
+      </label>
+
+      <h2 id="todo-lists" className="settings__subhead">{t('todo.settings.heading')}</h2>
+      <p className="settings__hint">{t('todo.settings.hint')}</p>
+      <label className="settings__field settings__field--inline">
+        <input
+          type="checkbox" role="switch" className="switch"
+          checked={askBeforeRemoving}
+          onChange={e => setAskBeforeRemoving(e.target.checked)}
+        />
+        {t('todo.settings.askBeforeRemoving')}
       </label>
     </div>
   );
@@ -678,6 +704,8 @@ function SecurityTab() {
 
 // ── Data & Storage ───────────────────────────────────────────────────────────────
 function DataTab() {
+  const t = useT();
+  const isAdmin = useAuth().user?.role === 'Admin';
   const { data: settings, isLoading } = useSettings();
   const update = useUpdateSettings();
   const [picked, setProvider] = useState<ImportProvider>('obsidian');
@@ -806,11 +834,11 @@ function DataTab() {
       <EncryptedBackupSection />
 
       <h2 id="trash-retention" className="settings__subhead">Trash auto-delete</h2>
-      <p className="settings__hint">“Delete immediately” can’t be undone.</p>
+      <p className="settings__hint">{isAdmin ? '“Delete immediately” can’t be undone.' : t('settings.trash.adminOnly')}</p>
       <label className="settings__field settings__field--inline">Permanently delete trashed notes
         <select
           className="settings__select"
-          disabled={isLoading || update.isPending}
+          disabled={!isAdmin || isLoading || update.isPending}
           value={settings?.trashRetentionDays ?? 30}
           onChange={e => update.mutate({ trashRetentionDays: Number(e.target.value) })}
         >
@@ -944,10 +972,11 @@ function EncryptedBackupSection() {
 }
 
 // ── API Keys ──────────────────────────────────────────────────────────────────────
-interface ApiKeyRow { id: number; name: string; prefix: string; createdUtc: string; lastUsedUtc: string | null; scope?: 'notes' | 'journal' }
+interface ApiKeyRow { id: number; name: string; prefix: string; createdUtc: string; lastUsedUtc: string | null; scope?: 'notes' | 'journal' | 'capture' }
 
 function KeysTab() {
   const confirm = useConfirm();
+  const t = useT();
   const queryClient = useQueryClient();
   const { data: keys, isLoading } = useQuery<ApiKeyRow[]>({
     queryKey: ['apiKeys'],
@@ -960,7 +989,7 @@ function KeysTab() {
 
   const [name, setName] = useState('');
   // What the key may reach: everything but the journal, or the journal and nothing else.
-  const [scope, setScope] = useState<'notes' | 'journal'>('notes');
+  const [scope, setScope] = useState<'notes' | 'journal' | 'capture'>('notes');
   const [renamingKey, setRenamingKey] = useState<number | null>(null);
   const [created, setCreated] = useState<string | null>(null); // raw token, shown once
   const [copied, setCopied] = useState(false);
@@ -1035,7 +1064,7 @@ function KeysTab() {
         {(keys ?? []).map(k => (
           <div key={k.id} className={`setting-row${renamingKey === k.id ? ' is-open' : ''}`}><div className="setting-row__line">
             <div className="setting-row__text">
-              <span className="setting-row__value">{k.name} <code className="settings__key-prefix">{k.prefix}…</code>{k.scope === 'journal' && <span className="settings__key-scope">Journal only</span>}</span>
+              <span className="setting-row__value">{k.name} <code className="settings__key-prefix">{k.prefix}…</code>{k.scope === 'journal' && <span className="settings__key-scope">Journal only</span>}{k.scope === 'capture' && <span className="settings__key-scope">{t('keys.scope.capture')}</span>}</span>
               <span className="setting-row__hint">
                 Created {new Date(k.createdUtc).toLocaleDateString()} · {k.lastUsedUtc ? `last used ${new Date(k.lastUsedUtc).toLocaleDateString()}` : 'never used'}
               </span>
@@ -1066,9 +1095,10 @@ function KeysTab() {
                 <input placeholder="e.g. CLI, backup script" value={name} autoFocus onChange={e => setName(e.target.value)} />
               </label>
               <label className="settings__field">Can reach
-                <select value={scope} onChange={e => setScope(e.target.value === 'journal' ? 'journal' : 'notes')}>
+                <select value={scope} onChange={e => setScope(e.target.value === 'journal' ? 'journal' : e.target.value === 'capture' ? 'capture' : 'notes')}>
                   <option value="notes">Notes (not the journal)</option>
                   <option value="journal">The journal only</option>
+                  <option value="capture">{t('keys.scope.captureOption')}</option>
                 </select>
               </label>
               <CodeField
@@ -1288,7 +1318,7 @@ function SyncTab() {
 
   return (
     <div className="settings__panel">
-      <h2 id="git-backup" className="settings__subhead">{t('settings.git.title')}</h2>
+      <h2 id="git-backup" className="settings__subhead settings__subhead--hidden">{t('settings.git.title')}</h2>
       <p className="settings__hint">{t('settings.git.hint')}</p>
 
       <GitSetupGuide />

@@ -7,12 +7,6 @@ export function dayImages(markdown: string | null | undefined): string[] {
   return extractMediaRefs(markdown).filter((name) => IMAGE.test(name));
 }
 
-/** What `markdown` references that `before` did not: the file a just-finished upload became. */
-export function newRefs(before: readonly string[], markdown: string | null | undefined): string[] {
-  const had = new Set(before.map((n) => n.toLowerCase()));
-  return extractMediaRefs(markdown).filter((n) => !had.has(n.toLowerCase()));
-}
-
 /** A small, cached picture for the strip: the server resizes, the original is never fetched. */
 export function stripThumb(name: string, width = 160): string {
   return `/api/media/${encodeURIComponent(name)}/thumb?w=${width}`;

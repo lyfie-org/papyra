@@ -3,16 +3,17 @@
 
 export const GAP = 16;
 export const MIN_COL = 250;
+export const TODO_MIN_COL = 340;
 export const EST_H = 200; // fallback height before a card is measured
 
 export interface Box { x: number; y: number }
 export interface Center { id: string; cx: number; cy: number }
 export interface Placed { boxes: Map<string, Box>; centers: Center[]; height: number; columns: Map<string, number> }
 
-// Columns + column width for a container width (~MIN_COL per column).
-export function columnsFor(width: number): { cols: number; colW: number } {
-  const cols = Math.max(1, Math.floor((width + GAP) / (MIN_COL + GAP)));
-  const colW = width > 0 ? (width - (cols - 1) * GAP) / cols : MIN_COL;
+// Columns + column width for a container width (~minCol per column).
+export function columnsFor(width: number, minCol = MIN_COL): { cols: number; colW: number } {
+  const cols = Math.max(1, Math.floor((width + GAP) / (minCol + GAP)));
+  const colW = width > 0 ? (width - (cols - 1) * GAP) / cols : minCol;
   return { cols, colW };
 }
 

@@ -23,6 +23,9 @@ import { closeTarget } from '../lib/noteLink';
 import { useToast } from '../lib/toastContext';
 import { useMentionShare } from '../hooks/useMentionShare';
 import { useInPlaceWikilinks } from '../hooks/useInPlaceWikilinks';
+import { useDueHighlights } from '../hooks/useDueHighlights';
+import { useTodoToday } from '../hooks/useTodoToday';
+import DueMenu from './DueMenu';
 import { useTrashNote } from '../hooks/useTrashNote';
 import NoteToolbar from './NoteToolbar';
 import TagEditor from './TagEditor';
@@ -35,6 +38,10 @@ import { Maximize2, Minimize2, Pin, RefreshCw } from 'lucide-react';
 import { useFocus } from '../hooks/useFocus';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { useAlwaysShowEditorToolbar } from '../hooks/useEditorToolbar';
+import VoiceTranscripts from './VoiceTranscripts';
+import VoiceMenu from './VoiceMenu';
+import VoicePanel from './VoicePanel';
+import { useVoice } from '../hooks/useVoice';
 import './NoteEditor.css';
 import { editedLabel, fullStamp, useMinuteTick, useTimeZone } from '../lib/timeZone';
 import LinkCards from './LinkCards';
@@ -171,6 +178,7 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
   // once, as a toast.
   // Papyra's own toolbar items (icons, grouping and inserts are ours; luthor
   // supplies the controls).
+  const { voice, record, dictate, close: closeVoice } = useVoice();
   const toolbarItems = useMemo(() => createToolbarItems(), []);
   // The live Lexical editor, for tools that work on it from outside luthor.
   const [lexicalEditor, setLexicalEditor] = useState<LexicalEditor | null>(null);
@@ -204,6 +212,8 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
   // A [[link]] replaces the open note in place — never a second browser tab.
   const openLinkedNote = useCallback((target: string) => adapter.openNote({ title: target }), [adapter]);
   useInPlaceWikilinks(sheetRef, openLinkedNote);
+  const today = useTodoToday();
+  useDueHighlights(sheetRef, today);
   // A video scrolled out of view stops playing.
   useEffect(() => (sheetRef.current ? pauseOffscreenVideos(sheetRef.current) : undefined), []);
   useEffect(() => (sheetRef.current ? keepMediaToolbarsInView(sheetRef.current) : undefined), []);
@@ -1107,6 +1117,13 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
 
       {/* Outside the scroll area, so "Drop to attach" covers the whole sheet. */}
       {!isLocked && !history && <MediaDropZone editor={lexicalEditor} sheetRef={sheetRef} />}
+      {!isLocked && !history && <VoiceTranscripts editor={lexicalEditor} />}
+      {voice && !isLocked && !history && (
+        <div className="note-editor__voice">
+          <VoicePanel voice={voice} editor={lexicalEditor} day={today} sealed={!!note.secure} onClose={closeVoice} />
+        </div>
+      )}
+      {!isLocked && !history && <DueMenu editor={lexicalEditor} today={today} />}
 
       {/* Actions and save state sit under the note body, outside the scroll
           area, so a long note keeps them in reach at the bottom of the sheet.
@@ -1117,6 +1134,9 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
           focus={focus}
           formattingOpen={toolbarShown}
           onFormatting={() => setToolbarOverride({ scope: toolbarScope, shown: !toolbarShown })}
+          voice={!isLocked && !history
+            ? <VoiceMenu disabled={!lexicalEditor} active={!!voice} onDictate={dictate} onRecord={record} />
+            : null}
           color={note.color}
           onPickColor={(c) => void saveFrontmatter({ color: c })}
           historyOpen={history}

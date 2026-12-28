@@ -7,7 +7,7 @@ export interface ToastAction {
 
 export interface ToastApi {
   /** Say what just happened. Returns nothing — a toast is never awaited. */
-  toast: (message: string, action?: ToastAction) => void;
+  toast: (message: string, action?: ToastAction, lifetimeMs?: number) => void;
 }
 
 export const ToastContext = createContext<ToastApi | null>(null);

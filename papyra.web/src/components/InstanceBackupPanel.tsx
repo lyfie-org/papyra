@@ -88,6 +88,7 @@ function StatusGroup({ status }: { status: InstanceBackupStatus }) {
   return (
     <SettingGroup
       title={t('settings.serverBackup.title')}
+      titleHidden
       id="instance-backup"
       footer={(
         <>

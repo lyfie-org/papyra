@@ -73,11 +73,13 @@ export const SETTINGS_INDEX: SettingsSource[] = [
   { tab: 'journal', section: 'journal-use', sectionLabel: 'Use the journal', keywords: ['turn off', 'turn on', 'hide', 'disable', 'enable', 'switch', 'diary'] },
   { tab: 'journal', section: 'journal-day', journalOnly: true, sectionLabel: 'The day', keywords: ['day starts', 'midnight', 'night owl', 'prompts', 'streak', 'hide streak'] },
   { tab: 'journal', section: 'journal-templates', journalOnly: true, sectionLabel: 'Templates', keywords: ['template', 'prompt', 'start from', 'daily page', 'morning pages'] },
+  { tab: 'journal', section: 'voice-notes', sectionLabel: 'Voice notes', keywords: ['transcribe', 'transcript', 'speech', 'whisper', 'recording', 'dictation', 'model'] },
+  { tab: 'voice', adminOnly: true, keywords: ['transcribe', 'transcription', 'speech', 'whisper', 'model', 'dictation', 'speak', 'voice'] },
   { tab: 'journal', section: 'journal-reminder', journalOnly: true, sectionLabel: 'Reminder', keywords: ['remind', 'nudge', 'email', 'daily', 'notification'] },
   { tab: 'journal', section: 'journal-locking', journalOnly: true, sectionLabel: 'Locking', keywords: ['lock', 'private', 'pin', 'seal', 'encrypt', 'lock all', 'lock new'] },
 
   { tab: 'notifications', keywords: ['alerts'] },
-  { tab: 'notifications', section: 'where-to-send', sectionLabel: 'Where to send', keywords: ['discord', 'telegram', 'ntfy', 'chat', 'phone', 'push', 'webhook', 'connect', 'channel'] },
+  { tab: 'notifications', section: 'where-to-send', sectionLabel: 'Where to send', keywords: ['discord', 'telegram', 'ntfy', 'chat', 'phone', 'push', 'webhook', 'connect', 'channel', 'capture', 'add from chat', 'bot'] },
   { tab: 'notifications', section: 'email-notifications', sectionLabel: 'What Papyra tells you about', keywords: ['email', 'mentions', 'shares', 'backup', 'new sign-in', 'login alert', 'security email', 'push'] },
 
   { tab: 'security', keywords: ['privacy', 'lock'] },
@@ -96,6 +98,11 @@ export const SETTINGS_INDEX: SettingsSource[] = [
 
   { tab: 'keys', keywords: ['api'] },
   { tab: 'keys', section: 'access-tokens', sectionLabel: 'Personal access tokens', keywords: ['token', 'api key', 'integration', 'webhook'] },
+
+  { tab: 'clipper', keywords: ['clipper', 'extension', 'browser', 'save page', 'bookmark', 'share'] },
+  { tab: 'clipper', section: 'clipper-extension', sectionKey: 'clipper.settings.extension', keywords: ['chrome', 'firefox', 'edge', 'add-on', 'connect'] },
+  { tab: 'clipper', section: 'clipper-test', sectionKey: 'clipper.settings.try', keywords: ['test clip'] },
+  { tab: 'clipper', section: 'clipper-android', sectionKey: 'clipper.settings.android', keywords: ['android', 'share', 'phone', 'mobile'] },
 
   { tab: 'sync', keywords: ['backup', 'git', 'back up to github'] },
   { tab: 'sync', section: 'git-backup', sectionKey: 'settings.git.title', keywords: ['back up to github', 'git', 'repository', 'remote', 'github', 'set up backup', 'token', 'gitlab', 'back up now', 'sync now', 'push'] },

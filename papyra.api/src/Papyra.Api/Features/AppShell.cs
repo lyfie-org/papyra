@@ -37,7 +37,7 @@ public sealed partial class AppShell(IFileProvider webRoot, AppBase appBase)
         return node?.ToJsonString() ?? json;
     }
 
-    private static readonly HashSet<string> UrlKeys = new(StringComparer.Ordinal) { "id", "start_url", "scope", "src", "url" };
+    private static readonly HashSet<string> UrlKeys = new(StringComparer.Ordinal) { "id", "start_url", "scope", "src", "url", "action" };
 
     private static void Prefix(JsonNode? node, string basePath)
     {

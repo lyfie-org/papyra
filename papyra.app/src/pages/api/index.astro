@@ -58,7 +58,9 @@ curl -s "$PAPYRA/api/search?q=pricing" -H "X-API-Key: $PAPYRA_TOKEN"`;
           <CodeBlock lang="bash" label="Terminal" code={authSample} />
           <p>
             A token inherits the account that made it, including its folder. It can reach that
-            person's notes and nothing else.
+            person's notes, to-dos and journal as far as the kind of key allows, and nothing else.
+            Sign-in, keys, webhooks, backups, notification services and administrator pages need a
+            signed-in session, even where they are listed below.
           </p>
 
           <h2 id="notes">Creating and updating a note</h2>
@@ -88,8 +90,9 @@ curl -s "$PAPYRA/api/search?q=pricing" -H "X-API-Key: $PAPYRA_TOKEN"`;
           <h2 id="notes-on-reading">Two notes on reading this page</h2>
           <ul>
             <li>
-              Everything needs authentication except <code>/api/shared/&#123;token&#125;</code>,
-              which is the public share-link surface and is anonymous by design.
+              Your notes need authentication everywhere except a public share link,
+              <code>/api/shared/&#123;token&#125;</code>, which is anonymous by design. Signing in,
+              first-time setup and the health check are open too.
             </li>
             <li>
               Only {api.documented} of {api.operationCount} operations carry a written summary

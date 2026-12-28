@@ -27,6 +27,9 @@ import { pauseOffscreenVideos } from '../../lib/videoVisibility';
 import { keepMediaToolbarsInView } from '../../lib/mediaToolbarPlacement';
 import { useAlwaysShowEditorToolbar } from '../../hooks/useEditorToolbar';
 import { useInPlaceWikilinks } from '../../hooks/useInPlaceWikilinks';
+import { useDueHighlights } from '../../hooks/useDueHighlights';
+import { useTodoToday } from '../../hooks/useTodoToday';
+import DueMenu from '../DueMenu';
 import { useReleaseSelectionOnLeave } from '../../hooks/useReleaseSelectionOnLeave';
 import { usePlainTableCells } from '../../hooks/usePlainTableCells';
 import { useExitBlockShortcut } from '../../hooks/useExitBlockShortcut';
@@ -40,13 +43,12 @@ import type { JournalBridge } from '../../lib/journalBridge';
 import { insertTodoEmbed, insertTranscript, insertWikilink } from '../../lib/journalEditorOps';
 import { placeCaretNear } from '../../lib/nearestCaret';
 import { createJournalSlashCommands } from '../../lib/journalSlash';
-import { newRefs } from '../../lib/journalMedia';
 import { canRecordVoice } from '../../lib/journalVoice';
-import { extractMediaRefs } from '../../lib/mediaRefs';
-import { loadMediaLimits } from '../../lib/mediaLimits';
-import { beginTask } from '../../lib/progress';
+import { useVoice } from '../../hooks/useVoice';
+import VoiceMenu from '../VoiceMenu';
+import VoicePanel from '../VoicePanel';
+import VoiceTranscripts from '../VoiceTranscripts';
 import TodoPicker from './TodoPicker';
-import VoiceRecorder from './VoiceRecorder';
 import PhotoStrip from './PhotoStrip';
 import './EntrySheet.css';
 
@@ -110,9 +112,7 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
   const historyOpen = useRef(false);
 
   const [pickingTodo, setPickingTodo] = useState(false);
-  // A voice note being made: how to put the finished file in the page, given by whatever started it.
-  const [voice, setVoice] = useState<{ upload: (file: File) => Promise<void> } | null>(null);
-  const [transcribes, setTranscribes] = useState(false);
+  const { voice, record: startVoice, dictate: startDictation, close: closeVoice } = useVoice();
   const [unlocked, setUnlocked] = useState(false);
   const locked = !!entry?.locked && !unlocked;
   const readOnly = !!entry && (entry.future || entry.trashed);
@@ -123,7 +123,6 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
   const toolbarScope = `${date}|${alwaysShowToolbar}`;
   const toolbarShown = toolbarOverride?.scope === toolbarScope ? toolbarOverride.shown : alwaysShowToolbar;
   const canRecord = useMemo(() => canRecordVoice(), []);
-  const startVoice = useCallback((upload: (file: File) => Promise<void>) => setVoice({ upload }), []);
   const toolbarItems = useMemo(
     () => createJournalToolbarItems({ recordVoice: canRecord ? startVoice : undefined }),
     [canRecord, startVoice],
@@ -152,11 +151,13 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
 
   // What `/` adds on a journal page: a journal-only seam of the editor.
   const { setMood, adopt } = session;
+  const today = useTodoToday();
   const slashCommands = useMemo(
     () => createJournalSlashCommands({
       day: date, setMood, pickTodo: () => setPickingTodo(true), recordVoice: canRecord ? startVoice : undefined,
+      dictate: canRecord ? startDictation : undefined,
     }),
-    [date, setMood, canRecord, startVoice],
+    [date, setMood, canRecord, startVoice, startDictation],
   );
   // Through a spread, so this builds against a luthor that predates this prop (it then ignores it).
   const journalEditorProps = useMemo(
@@ -166,6 +167,7 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
 
   const openLinked = useCallback((target: string) => adapter.openNote({ title: target }), [adapter]);
   useInPlaceWikilinks(sheetRef, openLinked);
+  useDueHighlights(sheetRef, today);
   useEffect(() => (sheetRef.current ? pauseOffscreenVideos(sheetRef.current) : undefined), []);
   useEffect(() => (sheetRef.current ? keepMediaToolbarsInView(sheetRef.current) : undefined), []);
   useReleaseSelectionOnLeave(lexicalEditor, sheetRef);
@@ -328,57 +330,10 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
     return () => clearTimeout(t);
   }, [session.status, initialBody, editorKey, readDraft]);
 
-  // ── Voice notes ─────────────────────────────────────────────────────────────
-  useEffect(() => {
-    if (!voice) return;
-    let alive = true;
-    void loadMediaLimits().then((table) => { if (alive) setTranscribes(!!table?.transcription); });
-    return () => { alive = false; };
-  }, [voice]);
-
-  // Transcripts in flight, stopped when the day is left (the words stay one click away on the player).
-  const watching = useRef(new Set<AbortController>());
-  useEffect(() => {
-    const set = watching.current;
-    return () => { set.forEach((c) => c.abort()); set.clear(); };
-  }, [date]);
-
-  /** Wait for the server to read a recording, then write what it says under the player. */
-  const watchTranscript = useCallback((name: string) => {
-    const control = new AbortController();
-    watching.current.add(control);
-    const task = beginTask({ label: 'Writing out your voice note' });
-    void (async () => {
-      try {
-        for (let tries = 0; tries < 300 && !control.signal.aborted; tries++) {
-          await new Promise<void>((resolve) => {
-            const t = setTimeout(resolve, 3000);
-            control.signal.addEventListener('abort', () => { clearTimeout(t); resolve(); }, { once: true });
-          });
-          if (control.signal.aborted) return;
-          const res = await fetch(`/api/media/${encodeURIComponent(name)}/text`, { credentials: 'same-origin', signal: control.signal });
-          if (!res.ok) continue;
-          const { text } = (await res.json()) as { text?: string };
-          const editor = getLiveEditor();
-          if (text && editor) insertTranscript(editor, name, text);
-          return;
-        }
-      } catch { /* aborted, or the network went: the words stay on the player */ } finally {
-        task.end();
-        watching.current.delete(control);
-      }
-    })();
+  const addTranscript = useCallback((name: string, text: string) => {
+    const editor = getLiveEditor();
+    return editor ? insertTranscript(editor, name, text) : false;
   }, [getLiveEditor]);
-
-  /** Put a recording in the page; a WAV (made when the server can transcribe) is followed to its words. */
-  const addRecording = useCallback(async (file: File) => {
-    if (!voice) return;
-    const before = extractMediaRefs(editorRef.current?.getMarkdown());
-    await voice.upload(file);
-    if (!file.name.toLowerCase().endsWith('.wav')) return;
-    const added = newRefs(before, editorRef.current?.getMarkdown()).find((n) => n.toLowerCase().endsWith('.wav'));
-    if (added) watchTranscript(added);
-  }, [voice, watchTranscript]);
 
   // ── The panel beside the page ───────────────────────────────────────────────
   const carryOver = useCallback(async (): Promise<number> => {
@@ -457,21 +412,20 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
           </h1>
           {streakLine && !focus && <p className="journal-sheet__streak">{streakLine}</p>}
         </div>
-        {focus ? (
-          <button type="button" className="journal-sheet__exit" onClick={exitFocus}>
-            <Minimize2 size={14} aria-hidden="true" /> Exit focus
-          </button>
-        ) : (
-          <div className="journal-sheet__mood">
-            <MoodPicker
-              collapsible
-              compact
-              value={entry?.mood ?? null}
-              onChange={session.setMood}
-              disabled={!entry || entry.future || entry.trashed}
-            />
-          </div>
-        )}
+        <div className="journal-sheet__mood">
+          <MoodPicker
+            collapsible
+            compact
+            value={entry?.mood ?? null}
+            onChange={session.setMood}
+            disabled={!entry || entry.future || entry.trashed}
+          />
+          {focus && (
+            <button type="button" className="journal-sheet__exit" onClick={exitFocus}>
+              <Minimize2 size={14} aria-hidden="true" /> Exit focus
+            </button>
+          )}
+        </div>
       </header>
 
       {entry?.trashed && (
@@ -537,7 +491,7 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
               readOnly={readOnly}
               {...journalEditorProps}
               initialTheme={theme}
-              toolbar={toolbarShown && !history && !readOnly && !focus}
+              toolbar={toolbarShown && !history && !readOnly}
               toolbarAlignment="center"
               toolbarLayout={PAPYRA_TOOLBAR_LAYOUT}
               toolbarItems={toolbarItems}
@@ -581,6 +535,10 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
 
       {!locked && !history && !readOnly && <MediaDropZone editor={lexicalEditor} sheetRef={sheetRef} />}
 
+      {!locked && !history && <VoiceTranscripts editor={lexicalEditor} onAdd={readOnly ? undefined : addTranscript} />}
+
+      {!locked && !history && !readOnly && <DueMenu editor={lexicalEditor} today={today} />}
+
       {pickingTodo && (
         <TodoPicker
           onClose={() => { setPickingTodo(false); getLiveEditor()?.focus(); }}
@@ -591,12 +549,12 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
       {!locked && !history && <GhostCards noteId={`journal-${date}`} />}
 
       {voice && !locked && !history && !readOnly && (
-        <VoiceRecorder day={date} transcribe={transcribes} onFile={addRecording} onClose={() => { setVoice(null); getLiveEditor()?.focus(); }} />
+        <VoicePanel voice={voice} editor={lexicalEditor} day={date} sealed={!!entry?.locked}
+          onClose={() => { closeVoice(); getLiveEditor()?.focus(); }} />
       )}
 
       {!locked && !history && <PhotoStrip markdown={draft} root={() => lexicalEditor?.getRootElement() ?? null} />}
 
-      {!focus && (
       <footer className="journal-sheet__foot">
         <div className="journal-sheet__foot-left">
           {words !== null && !locked && (
@@ -612,7 +570,11 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
             onClick={() => setToolbarOverride({ scope: toolbarScope, shown: !toolbarShown })}
             aria-pressed={toolbarShown} disabled={readOnly || locked}
           >Format</button>
-          {entry?.exists && !entry.trashed && !readOnly && !history && (!entry.locked || unlocked) && (
+          {!locked && !history && !readOnly && (
+            <VoiceMenu labelled className="journal-sheet__tool" disabled={!lexicalEditor} active={!!voice}
+              onDictate={startDictation} onRecord={startVoice} />
+          )}
+          {!focus && entry?.exists && !entry.trashed && !readOnly && !history && (!entry.locked || unlocked) && (
             <BusyButton
               type="button" className="journal-sheet__tool" busyLabel={entry.locked ? 'Unlocking…' : 'Locking…'}
               onClick={() => setLock(!entry.locked)}
@@ -622,28 +584,30 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
               {entry.locked ? ' Remove lock' : ' Lock'}
             </BusyButton>
           )}
+          {!focus && (
           <button
             type="button" className="journal-sheet__tool"
             onClick={() => (history ? leaveHistory() : void openHistory())}
             aria-pressed={history} disabled={!entry?.exists || locked}
             data-tooltip="Earlier versions of this day"
           ><History size={14} aria-hidden="true" /> History</button>
-          {entry?.exists && !entry.trashed && !locked && (
+          )}
+          {!focus && entry?.exists && !entry.trashed && !locked && (
             <button type="button" className="journal-sheet__tool" onClick={() => void moveToTrash()} data-tooltip="Move this day to the Trash">
               <Trash2 size={14} aria-hidden="true" /> Trash
             </button>
           )}
+          {!focus && (
           <button
             type="button" className="journal-sheet__tool"
-            onClick={() => (focus ? exitFocus() : enterFocus())}
-            aria-pressed={focus} data-tooltip={focus ? 'Leave focus mode' : 'Focus mode'}
+            onClick={enterFocus}
+            aria-pressed={false} data-tooltip="Focus mode"
           >
-            {focus ? <Minimize2 size={14} aria-hidden="true" /> : <Maximize2 size={14} aria-hidden="true" />}
-            {focus ? ' Exit focus' : ' Focus'}
+            <Maximize2 size={14} aria-hidden="true" /> Focus
           </button>
+          )}
         </div>
       </footer>
-      )}
     </article>
   );
 }

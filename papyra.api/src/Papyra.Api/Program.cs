@@ -23,8 +23,12 @@ using Papyra.Api.Hubs;
 using Papyra.Api.Models;
 using Papyra.Api.Security;
 using Papyra.Api.Storage;
+using Papyra.Api.Storage.Capture;
 using Papyra.Api.Storage.Channels;
+using Papyra.Api.Storage.Speech;
 using Scalar.AspNetCore;
+
+if (args is [SpeechProbe.Argument, var probedModel]) Environment.Exit(await SpeechProbe.RunAsync(probedModel));
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -107,6 +111,11 @@ builder.Services.TryAddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<JournalSettings>();
 builder.Services.AddSingleton<JournalTemplates>();
 builder.Services.AddSingleton<JournalService>();
+builder.Services.AddSingleton<TodoDueIndex>();
+builder.Services.AddSingleton<TodoSettings>();
+builder.Services.AddSingleton<ReminderLedger>();
+builder.Services.AddSingleton<ITodoReminderSink, EmailTodoReminderSink>();
+builder.Services.AddSingleton<TodoReminderService>();
 
 // ── Reactive observer: keep the in-memory vault in sync with the .md files ────
 builder.Services.AddMemoryCache();
@@ -193,6 +202,7 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<OrphanPruneService
 // Permanently purges trashed notes once they outlive the retention window.
 builder.Services.AddHostedService<TrashPurgeService>();
 builder.Services.AddHostedService<JournalReminderJob>();
+builder.Services.AddHostedService<TodoReminderJob>();
 // Daily search rebuild — the safety net under live indexing (see SearchRebuildJob).
 builder.Services.AddHostedService<SearchRebuildJob>();
 // Readable file names for notes still stored under an id (see NoteFileNamingJob).
@@ -216,6 +226,13 @@ builder.Services.AddSingleton<NoteBodyWriter>();
 // (Whisper), each a no-op unless configured — through one persisted, retrying
 // queue fed by note saves, a boot scan and per-user media watchers.
 builder.Services.AddSingleton<OcrProcessorService>();
+builder.Services.AddSingleton<ISpeechProbe, SpeechProbe>();
+builder.Services.AddSingleton<SpeechSettings>();
+builder.Services.AddSingleton<SpeechPrefsStore>();
+builder.Services.AddSingleton<SpeechUsageStore>();
+builder.Services.AddSingleton<ExternalTranscriber>();
+builder.Services.AddSingleton<SpeechModelService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<SpeechModelService>());
 builder.Services.AddSingleton<AudioTranscriptionService>();
 builder.Services.AddSingleton<IMediaJobHandler>(sp => sp.GetRequiredService<OcrProcessorService>());
 builder.Services.AddSingleton<IMediaJobHandler>(sp => sp.GetRequiredService<AudioTranscriptionService>());
@@ -225,6 +242,20 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<MediaJobQueue>());
 // Read-it-later web archiver: SSRF-guarded background fetch of URLs found in notes.
 // Singleton so the note-write endpoint enqueues onto the same instance the worker drains.
 builder.Services.AddSingleton<WebArchiverService>();
+builder.Services.AddSingleton<ClipLedger>();
+builder.Services.AddSingleton<ClipPairingStore>();
+builder.Services.AddSingleton<IClipFetcher, PublicClipFetcher>();
+builder.Services.AddSingleton<CaptureSink>();
+builder.Services.AddSingleton<CaptureSettingsStore>();
+builder.Services.AddSingleton<CaptureHistory>();
+builder.Services.AddSingleton<CaptureRouter>();
+builder.Services.AddSingleton<CaptureLinks>();
+builder.Services.AddSingleton<TelegramCapture>();
+builder.Services.AddSingleton<NtfyCapture>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<NtfyCapture>());
+builder.Services.AddSingleton<DiscordGateway>();
+builder.Services.AddSingleton<DiscordCapture>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<DiscordCapture>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<WebArchiverService>());
 
 // Event-driven outbound webhooks (HMAC-signed). Singleton so the note-write endpoint
@@ -528,6 +559,7 @@ builder.Services.AddSingleton<LoginThrottle>();
 builder.Services.AddSingleton<EmailSender>();
 builder.Services.AddHostedService<EmailOutboxService>();
 
+const string ClipPairRateLimit = "clip-pair";
 const string UserSearchRateLimit = "user-search";
 const string AuthRateLimit = "auth";
 const string PreviewRateLimit = "previews";
@@ -542,6 +574,14 @@ const string ClientLogRateLimit = "client-logs";
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy(ClipPairRateLimit, ctx =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+    options.AddPolicy(ClipEndpoints.RateLimit, ctx =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            ctx.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = 60, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     options.AddPolicy(UserSearchRateLimit, ctx =>
         RateLimitPartition.GetFixedWindowLimiter(
             ctx.User.FindFirstValue(ClaimTypes.NameIdentifier)
@@ -623,6 +663,11 @@ builder.Services.AddRateLimiter(options =>
                 QueueLimit = 200,
                 QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
             }));
+
+    options.AddPolicy(TranscriptionEndpoints.DictateRateLimit, ctx =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            ctx.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = 120, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
 
     // "Send a test" to a chat service: a request to a third party each time, so a few per minute per account.
     options.AddPolicy(ChannelEndpoints.TestRateLimit, ctx =>
@@ -1049,7 +1094,7 @@ app.Use(async (context, next) =>
 
         if (token.Length > 0)
         {
-            var hash = Sha256Hex(token);
+            var hash = Sha256Hex(ApiKeyScopes.HashedForm(token));
             var db = context.RequestServices.GetRequiredService<AppDbContext>();
             var key = await db.ApiKeys.FirstOrDefaultAsync(k => k.TokenHash == hash, context.RequestAborted);
             if (key is not null)
@@ -1214,16 +1259,36 @@ app.Use(async (context, next) =>
         var scope = ApiKeyScopes.Normalize(context.User.FindFirstValue(ApiKeyScopes.ClaimType));
         var path = context.Request.Path;
         var inJournal = path.StartsWithSegments("/api/journal");
-        var allowed = scope == ApiKeyScopes.Journal
-            ? inJournal || path.StartsWithSegments("/health")
-            : !inJournal && !JournalPaths.NamesAnEntry(path.Value + context.Request.QueryString.Value);
+        var allowed = scope switch
+        {
+            ApiKeyScopes.Journal => inJournal || path.StartsWithSegments("/health"),
+            ApiKeyScopes.Capture => path.StartsWithSegments("/api/clip") || path.StartsWithSegments("/health"),
+            _ => !inJournal && !JournalPaths.NamesAnEntry(path.Value + context.Request.QueryString.Value),
+        };
         if (!allowed)
         {
             await Results.Json(
-                new { error = scope == ApiKeyScopes.Journal ? "This key can only use the journal." : "This key can't reach the journal.", code = "key_scope" },
+                new
+                {
+                    error = scope switch
+                    {
+                        ApiKeyScopes.Journal => "This key can only use the journal.",
+                        ApiKeyScopes.Capture => "This key can only save clips.",
+                        _ => "This key can't reach the journal.",
+                    },
+                    code = "key_scope",
+                },
                 statusCode: StatusCodes.Status403Forbidden).ExecuteAsync(context);
             return;
         }
+        if (ApiKeyReach.NeedsSignIn(context.Request.Method, path))
+        {
+            await Results.Json(
+                new { error = "This needs you signed in, not an API key.", code = "key_forbidden" },
+                statusCode: StatusCodes.Status403Forbidden).ExecuteAsync(context);
+            return;
+        }
+        context.User = ApiKeyReach.WithoutRoles(context.User);
     }
     await next();
 });
@@ -1833,7 +1898,7 @@ auth.MapGet("/login/sso/{id?}", async (string? id, HttpContext http, InstanceCon
 //   • redemption is single-use and marks the row before the password changes.
 auth.MapPost("/forgot-password", async (
     ForgotPasswordRequest body, AppDbContext db, EmailSender email,
-    HttpContext http, CancellationToken ct) =>
+    ILogger<Program> logger, CancellationToken ct) =>
 {
     var identifier = body.UsernameOrEmail?.Trim() ?? string.Empty;
 
@@ -1849,6 +1914,12 @@ auth.MapPost("/forgot-password", async (
         u => u.Username == identifier || u.Email == identifier, ct);
     if (user is null || string.IsNullOrWhiteSpace(user.Email) || user.DisabledUtc is not null) return vague;
 
+    if (email.TrustedOrigin is not { } origin)
+    {
+        logger.LogWarning("A password reset was asked for, but no email was sent: an administrator needs to open Papyra once, or set the public URL under email settings.");
+        return vague;
+    }
+
     var (token, hash) = NewAuthToken();
     db.AuthTokens.Add(new AuthToken
     {
@@ -1863,7 +1934,7 @@ auth.MapPost("/forgot-password", async (
     });
     await db.SaveChangesAsync(ct);
 
-    var link = $"{email.PublicUrl(http.PublicOrigin())}/reset-password?token={token}";
+    var link = $"{origin}/reset-password?token={token}";
     email.NotifyInBackground(
         user, NotificationCatalog.PasswordReset,
         "Reset your Papyra password",
@@ -1975,6 +2046,8 @@ auth.MapGet("/me", async (HttpContext http, AppDbContext db, StepUpService stepU
     if (user is null)
         return Results.Json(new { error = "Not authenticated." },
             statusCode: StatusCodes.Status401Unauthorized);
+
+    await RememberAdminOriginAsync(http, user.Role, ct);
 
     var hasTotp = await totp.HasAnyAsync(user.Id, ct);
     return Results.Ok(new
@@ -3530,11 +3603,12 @@ smtpAdmin.MapGet("/", async (InstanceConfigStore config, CancellationToken ct) =
     });
 });
 
-smtpAdmin.MapPut("/", async (SmtpConfigWrite body, InstanceConfigStore config, CancellationToken ct) =>
+smtpAdmin.MapPut("/", async (SmtpConfigWrite body, InstanceConfigStore config, HttpContext http, CancellationToken ct) =>
 {
     var (values, problem) = SmtpValues(body);
     if (problem is not null) return Results.BadRequest(new { error = problem });
     await config.SetAsync(values!, ct);
+    await RememberAdminOriginAsync(http, "Admin", ct);
     return Results.NoContent();
 })
     .WithSummary("Configure outbound email (admin)");
@@ -4506,26 +4580,87 @@ keys.MapPost("/", async (
 {
     var uid = int.Parse(Uid(user));
     var name = string.IsNullOrWhiteSpace(body.Name) ? "Untitled key" : body.Name.Trim();
+    if (await ConfirmKeyOwnerAsync(uid, body.Code, db, stepUp, throttle, ct) is { } refused) return refused;
 
+    var (key, token) = await IssueApiKeyAsync(uid, name, ApiKeyScopes.Normalize(body.Scope), db, email, http, ct);
+
+    // token is shown to the caller this once, never persisted in the clear.
+    return Results.Ok(new { key.Id, key.Name, key.Prefix, key.CreatedUtc, key.Scope, token });
+})
+    .WithSummary("Create API key")
+    .WithDescription("Generates a personal access token. The raw token is returned once — store it; only its hash is kept.");
+
+keys.MapPost("/pair", async (
+    ClipPairWrite body, ClaimsPrincipal user, AppDbContext db, EmailSender email, HttpContext http,
+    StepUpService stepUp, LoginThrottle throttle, ClipPairingStore pairing, CancellationToken ct) =>
+{
+    if (user.Identity?.AuthenticationType == "ApiKey")
+        return Results.Json(new { error = "Connecting an extension takes a signed-in person.", code = "key_forbidden" }, statusCode: StatusCodes.Status403Forbidden);
+    var challenge = body.Challenge?.Trim();
+    if (!ClipPairingStore.IsChallenge(challenge) || pairing.Has(challenge!))
+        return Results.UnprocessableEntity(new { error = "That connection link isn’t valid. Start again from the extension.", code = "invalid" });
+
+    var uid = int.Parse(Uid(user));
+    if (await ConfirmKeyOwnerAsync(uid, body.Code, db, stepUp, throttle, ct) is { } refused) return refused;
+
+    var name = string.IsNullOrWhiteSpace(body.Name) ? "Web clipper" : body.Name.Trim();
+    if (name.Length > 60) name = name[..60];
+    var (key, token) = await IssueApiKeyAsync(uid, name, ApiKeyScopes.Capture, db, email, http, ct);
+    if (!pairing.Put(challenge!, uid, token))
+    {
+        db.ApiKeys.Remove(key);
+        await db.SaveChangesAsync(ct);
+        return Results.Json(new { error = "Too many extensions are connecting. Try again in a few minutes.", code = "busy" }, statusCode: StatusCodes.Status429TooManyRequests);
+    }
+    return Results.Ok(new { key.Id, key.Name });
+})
+    .WithSummary("Allow a web clipper to connect")
+    .WithDescription("{ challenge, name?, code }: makes a save-only key for the extension that holds the matching secret. The key itself is only ever handed to that extension.");
+
+app.MapPost("/api/clip/pair", (ClipClaimWrite body, ClipPairingStore pairing) =>
+{
+    if (body.Verifier is not { Length: >= 32 and <= 200 } verifier)
+        return Results.UnprocessableEntity(new { error = "Say which connection.", code = "invalid" });
+    return pairing.Take(verifier) is { } token
+        ? Results.Ok(new { status = "ok", token = (string?)token })
+        : Results.Ok(new { status = "pending", token = (string?)null });
+})
+    .AllowAnonymous()
+    .RequireRateLimiting(ClipPairRateLimit)
+    .WithTags("Clip")
+    .WithSummary("Collect a web clipper's key")
+    .WithDescription("{ verifier }: answers with the key once the signed-in owner has allowed it, and only once.");
+
+async Task<IResult?> ConfirmKeyOwnerAsync(int uid, string? code, AppDbContext db, StepUpService stepUp, LoginThrottle throttle, CancellationToken ct)
+{
     // A key reads and writes everything, for as long as it lives: confirm it's you.
     var me = await db.Users.FindAsync([uid], ct);
     if (me is null) return Results.NotFound();
     var throttleKey = $"apikey:{uid}";
     if (throttle.IsLockedOut(throttleKey))
         return Results.Json(new { error = "Too many attempts. Try again later." }, statusCode: StatusCodes.Status429TooManyRequests);
-    if (!await stepUp.VerifyAsync(db, me, body.Code, ct))
+    if (!await stepUp.VerifyAsync(db, me, code, ct))
     {
         throttle.RecordFailure(throttleKey);
         return Results.Json(new { error = "That code didn’t match. Try the newest one.", field = "code" }, statusCode: StatusCodes.Status401Unauthorized);
     }
+    return null;
+}
 
+async Task<(ApiKey Key, string Token)> IssueApiKeyAsync(
+    int uid, string name, string scope, AppDbContext db, EmailSender email, HttpContext http, CancellationToken ct)
+{
     // 32 bytes of entropy → high enough that a plain SHA-256 (no per-row bcrypt) is
     // a safe, fast lookup key.
     var raw = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
     var secret = Convert.ToBase64String(raw).Replace("+", "").Replace("/", "").Replace("=", "");
-    var scope = ApiKeyScopes.Normalize(body.Scope);
     // A journal key's token announces itself, so a pasted one is recognisable.
-    var token = scope == ApiKeyScopes.Journal ? $"{ApiKeyScopes.JournalTokenPrefix}_{secret}" : $"papyra_{secret}";
+    var token = scope switch
+    {
+        ApiKeyScopes.Journal => $"{ApiKeyScopes.JournalTokenPrefix}_{secret}",
+        ApiKeyScopes.Capture => $"{ApiKeyScopes.CaptureTokenPrefix}_{secret}",
+        _ => $"papyra_{secret}",
+    };
     var prefix = token[..14];
 
     var key = new ApiKey
@@ -4533,7 +4668,7 @@ keys.MapPost("/", async (
         UserId = uid,
         Name = name,
         Prefix = prefix,
-        TokenHash = Sha256Hex(token),
+        TokenHash = Sha256Hex(ApiKeyScopes.HashedForm(token)),
         CreatedUtc = DateTime.UtcNow,
         Scope = scope,
     };
@@ -4543,17 +4678,16 @@ keys.MapPost("/", async (
     if (await db.Users.FindAsync([uid], ct) is { } owner)
         email.NotifyInBackground(owner, NotificationCatalog.ApiKeyCreated,
             "A new API key was created on your Papyra account",
-            (scope == ApiKeyScopes.Journal
-                ? "A key that can read and append to your journal from scripts and other apps was just created.\n\n"
-                : "A key that can read and change your notes from scripts and other apps was just created.\n\n")
+            (scope switch
+            {
+                ApiKeyScopes.Journal => "A key that can read and append to your journal from scripts and other apps was just created.\n\n",
+                ApiKeyScopes.Capture => "A key that can save new clips into your notes, and nothing else, was just created.\n\n",
+                _ => "A key that can read and change your notes from scripts and other apps was just created.\n\n",
+            })
             + "If that wasn't you, delete it under Settings → API Keys and change your password.",
-            [new("Key name", name), new("Reach", scope == ApiKeyScopes.Journal ? "Journal only" : "Notes"), new("Starts with", prefix), .. RequestDetails(owner, http)]);
-
-    // token is shown to the caller this once, never persisted in the clear.
-    return Results.Ok(new { key.Id, key.Name, key.Prefix, key.CreatedUtc, key.Scope, token });
-})
-    .WithSummary("Create API key")
-    .WithDescription("Generates a personal access token. The raw token is returned once — store it; only its hash is kept.");
+            [new("Key name", name), new("Reach", scope switch { ApiKeyScopes.Journal => "Journal only", ApiKeyScopes.Capture => "Save clips only", _ => "Notes" }), new("Starts with", prefix), .. RequestDetails(owner, http)]);
+    return (key, token);
+}
 
 keys.MapDelete("/{id:int}", async (int id, ClaimsPrincipal user, AppDbContext db, CancellationToken ct) =>
 {
@@ -4941,7 +5075,8 @@ settings.MapPut("/", async (SettingsRequest body, AppDbContext db, CancellationT
     else row.Value = body.TrashRetentionDays.ToString();
     await db.SaveChangesAsync(ct);
     return Results.Ok(new { trashRetentionDays = body.TrashRetentionDays });
-});
+})
+    .RequireAuthorization(p => p.RequireRole("Admin"));
 
 // ── Snapshots (version history & recovery) ──────────────────────────────────────
 // Throttled, age-pruned timestamped copies under the user's hidden .papyra dir.
@@ -6113,7 +6248,7 @@ accessRequests.MapPost("/", async (
     if (owner is not null)
     {
         var who = await db.Users.Where(u => u.Id == uid).Select(u => u.Username).FirstOrDefaultAsync(ct);
-        var url = email.PublicUrl(http.PublicOrigin());
+        var url = email.LinkOrigin(http.PublicOrigin());
         var verb = access == "edit" ? "edit" : "view";
         var name = string.IsNullOrWhiteSpace(note.Title) ? "Untitled" : note.Title;
         email.NotifyInBackground(owner, NotificationCatalog.AccessRequested,
@@ -6346,12 +6481,14 @@ app.MapGet("/api/search", (string? q, ClaimsPrincipal user, SearchIndexService s
     var uid = Uid(user);
     // Locked titles aren't in the index (it's on disk; they're encrypted there),
     // so they're matched here, against the vault in memory, and merged in.
-    var hits = search.Search(uid, q).ToDictionary(h => h.Id, StringComparer.Ordinal);
+    var hideJournal = IsApiKey(user) || !journalPrefs.IsEnabled(uid);
+    var hits = search.Search(uid, q, skip: hideJournal ? JournalPaths.IsJournalId : null)
+        .ToDictionary(h => h.Id, StringComparer.Ordinal);
     foreach (var t in search.MatchTitles(q, state.SnapshotAll(uid).Where(n => n.Secure && !n.Trashed)))
         hits[t.Id] = hits.TryGetValue(t.Id, out var h) ? h with { Score = h.Score + t.Score } : t;
     // A script on a key never finds the journal through the notes search; neither does
     // anyone who switched their journal off (the index itself is left as it is).
-    if (IsApiKey(user) || !journalPrefs.IsEnabled(uid))
+    if (hideJournal)
         foreach (var hitId in hits.Keys.ToList())
             if (JournalPaths.IsJournalId(hitId)) hits.Remove(hitId);
     var results = hits.Values.OrderByDescending(h => h.Score).Select(hit =>
@@ -6812,6 +6949,12 @@ app.MapPost("/api/system/rebuild-index", async (
 // Upload, originals, thumbnails and metadata — for the owner, for sharees and
 // for share links — live in Features/MediaEndpoints.cs.
 app.MapMedia();
+app.MapTranscription();
+var speechModels = app.Services.GetRequiredService<SpeechModelService>();
+speechModels.Ready += atStart =>
+{
+    if (atStart) app.Services.GetRequiredService<MediaJobQueue>().ScanAll(app.Lifetime.ApplicationStopping);
+};
 app.MapNoteExport();
 app.MapInstanceBackup();
 
@@ -7551,6 +7694,9 @@ app.MapJournal();
 app.MapJournalExport();
 app.MapUpdates();
 app.MapChecklist();
+app.MapTodos();
+app.MapClip();
+app.MapCapture();
 app.MapFallback("{*path:nonfile}", async (HttpContext context) =>
 {
     if (!await appShell.TryServeIndexAsync(context)) context.Response.StatusCode = StatusCodes.Status404NotFound;
@@ -7595,7 +7741,7 @@ static async Task AnnounceShare(
     var eventId = kind == "access_approved" ? NotificationCatalog.AccessAnswered : NotificationCatalog.Shared;
     var who = sharer.FindFirstValue(ClaimTypes.Name) ?? "Someone";
     var name = string.IsNullOrWhiteSpace(title) ? "Untitled" : title;
-    var url = email.PublicUrl(http.PublicOrigin());
+    var url = email.LinkOrigin(http.PublicOrigin());
     var role = access == "edit" ? "can edit" : "can view";
     var (subject, lead) = kind switch
     {
@@ -8129,6 +8275,15 @@ static IResult AccountDisabled() => Results.Json(
 // SQLite hands DateTime back unmarked; the API always means UTC.
 static DateTime? AsUtc(DateTime? value) => value is { } v ? DateTime.SpecifyKind(v, DateTimeKind.Utc) : null;
 
+static async Task RememberAdminOriginAsync(HttpContext http, string role, CancellationToken ct)
+{
+    if (role != "Admin" || IsApiKey(http.User) || http.User.Identity?.IsAuthenticated != true) return;
+    var config = http.RequestServices.GetRequiredService<InstanceConfigStore>();
+    var origin = http.PublicOrigin();
+    if (config.GetOrEmpty(ServerKeys.KnownOrigin) != origin)
+        await config.SetAsync(new Dictionary<string, string?> { [ServerKeys.KnownOrigin] = origin }, ct);
+}
+
 // When/browser/address rows for a security email about something done in a request.
 static EmailDetail[] RequestDetails(User user, HttpContext http) =>
 [
@@ -8345,6 +8500,8 @@ public sealed record UserSuggestion(string Username, string Name);
 
 // API key creation payload (just a human label).
 public sealed record ApiKeyWrite(string? Name, string? Code = null, string? Scope = null);
+public sealed record ClipPairWrite(string? Challenge, string? Name, string? Code);
+public sealed record ClipClaimWrite(string? Verifier);
 public sealed record RenameRequest(string? Name);
 public sealed record AdminProfileRequest(string? Username, string? Name, string? Email);
 

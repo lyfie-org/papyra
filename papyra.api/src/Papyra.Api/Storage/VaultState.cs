@@ -15,7 +15,14 @@ public sealed class VaultState
     private ConcurrentDictionary<string, Note> Bucket(string userId) =>
         _byUser.GetOrAdd(userId, _ => new ConcurrentDictionary<string, Note>(StringComparer.OrdinalIgnoreCase));
 
-    public Note Upsert(string userId, string path, Note note) => Bucket(userId)[path] = note;
+    public event Action<string, Note>? LockedNoteStored;
+
+    public Note Upsert(string userId, string path, Note note)
+    {
+        Bucket(userId)[path] = note;
+        if (note.Secure) LockedNoteStored?.Invoke(userId, note);
+        return note;
+    }
 
     public bool Remove(string userId, string path) => Bucket(userId).TryRemove(path, out _);
 

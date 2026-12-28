@@ -42,6 +42,7 @@ public sealed partial class WebArchiverService : BackgroundService
     private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger<WebArchiverService> _logger;
     private readonly Lock _ledgerGate = new();
+    private readonly ClipLedger? _clips;
 
     /// <summary>The page fetch; tests replace it (no network).</summary>
     internal Func<string, CancellationToken, Task<string?>>? Fetcher { get; set; }
@@ -50,8 +51,10 @@ public sealed partial class WebArchiverService : BackgroundService
         IConfiguration config,
         IHostEnvironment env,
         NoteBodyWriter writer,
-        ILoggerFactory loggerFactory)
+        ILoggerFactory loggerFactory,
+        ClipLedger? clips = null)
     {
+        _clips = clips;
         _config = config;
         _env = env;
         _writer = writer;
@@ -82,8 +85,10 @@ public sealed partial class WebArchiverService : BackgroundService
         var mediaDir = PapyraPaths.UserMediaDir(_config, _env.ContentRootPath, job.UserId);
         var guard = _loggerFactory.CreateLogger("PathGuard");
 
+        var clipped = _clips?.LinksOf(job.UserId, job.NoteId);
         foreach (var url in ExtractUrls(job.Body).Distinct(StringComparer.OrdinalIgnoreCase))
         {
+            if (clipped?.Contains(url) == true) continue;
             var fileName = ArchiveFileName(url);
             var archivePath = PathGuard.ResolveAndVerify(mediaDir, fileName, guard);
             // Archived before (even if its card or file has since gone): never again.
@@ -152,6 +157,42 @@ public sealed partial class WebArchiverService : BackgroundService
             return await ReadCappedAsync(stream, resp.Content.Headers.ContentType?.CharSet, sniffMeta: true, ct);
         }
         return null; // too many redirects
+    }
+
+    internal static async Task<byte[]?> FetchBytesAsync(string url, int maxBytes, ILogger logger, CancellationToken ct)
+    {
+        var current = url;
+        for (var hop = 0; hop <= MaxRedirects; hop++)
+        {
+            if (!Uri.TryCreate(current, UriKind.Absolute, out var uri)) return null;
+            if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) return null;
+            if (!await HostIsPublicAsync(uri, ct))
+            {
+                logger.LogWarning("Refusing to fetch {Host}: resolves to a non-public address.", uri.Host);
+                return null;
+            }
+
+            using var req = new HttpRequestMessage(HttpMethod.Get, uri);
+            using var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (IsRedirect(resp.StatusCode) && resp.Headers.Location is { } loc)
+            {
+                current = new Uri(uri, loc).ToString();
+                continue;
+            }
+            if (!resp.IsSuccessStatusCode || resp.Content.Headers.ContentLength > maxBytes) return null;
+
+            await using var stream = await resp.Content.ReadAsStreamAsync(ct);
+            using var ms = new MemoryStream();
+            var buffer = new byte[81920];
+            int read;
+            while ((read = await stream.ReadAsync(buffer, ct)) > 0)
+            {
+                if (ms.Length + read > maxBytes) return null;
+                ms.Write(buffer, 0, read);
+            }
+            return ms.ToArray();
+        }
+        return null;
     }
 
     /// <summary>What a page answered: where it ended up, and the headers that decide framing.</summary>

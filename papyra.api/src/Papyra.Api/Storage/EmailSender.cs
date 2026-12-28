@@ -56,6 +56,13 @@ public sealed class EmailSender
             ? _config.GetOrEmpty(SmtpKeys.PublicUrl).TrimEnd('/')
             : requestOrigin.TrimEnd('/');
 
+    public string? TrustedOrigin =>
+        _config.Has(SmtpKeys.PublicUrl) ? _config.GetOrEmpty(SmtpKeys.PublicUrl).TrimEnd('/')
+        : _config.Has(ServerKeys.KnownOrigin) ? _config.GetOrEmpty(ServerKeys.KnownOrigin).TrimEnd('/')
+        : null;
+
+    public string LinkOrigin(string requestOrigin) => TrustedOrigin ?? requestOrigin.TrimEnd('/');
+
     /// <summary>
     /// Send a notification to a person, if they want it (see
     /// <see cref="NotificationCatalog"/> and <see cref="NotificationPrefs"/>).

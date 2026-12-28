@@ -746,8 +746,31 @@ async function checkJournal(page) {
   });
   check(covered.l === 0 && covered.t === 0 && covered.w === covered.vw && covered.h === covered.vh, `journal: focus mode does not cover the browser (${JSON.stringify(covered)})`);
   check(covered.bar === 'hidden', 'journal: the day bar stayed visible in focus mode');
-  check(await page.locator('.journal-sheet__foot').count() === 0, 'journal: the footer stayed in focus mode');
   check(await page.getByRole('heading', { level: 1 }).count() === 1, 'journal: the date is missing in focus mode');
+  const sheet = page.locator('.journal-sheet--focus');
+  check(await sheet.getByRole('button', { name: 'Format', exact: true }).count() === 1, 'journal: Format is missing in focus mode');
+  check(await sheet.getByRole('button', { name: 'Exit focus' }).count() === 1, 'journal: Exit focus is missing in focus mode');
+  check(await sheet.locator('.mood-chip, .mood-picker').count() > 0, 'journal: how the day felt is missing in focus mode');
+  for (const gone of ['History', 'Trash', 'Lock']) {
+    check(await sheet.getByRole('button', { name: gone, exact: true }).count() === 0, `journal: ${gone} showed in focus mode`);
+  }
+  const format = sheet.getByRole('button', { name: 'Format', exact: true });
+  const toolbar = sheet.locator('.luthor-toolbar');
+  const wasOpen = (await format.getAttribute('aria-pressed')) === 'true';
+  check((await toolbar.count() > 0) === wasOpen, `journal: Format says ${wasOpen ? 'open' : 'closed'} but the focus mode toolbar disagrees`);
+  await format.click();
+  if (wasOpen) await toolbar.first().waitFor({ state: 'detached', timeout: 5000 });
+  else await toolbar.first().waitFor({ timeout: 5000 });
+  await format.click();
+  if (wasOpen) await toolbar.first().waitFor({ timeout: 5000 });
+  else await toolbar.first().waitFor({ state: 'detached', timeout: 5000 });
+  if (!wasOpen) { await format.click(); await toolbar.first().waitFor({ timeout: 5000 }); }
+  check(await sheet.locator('.luthor-toolbar button').count() > 5, 'journal: the focus mode toolbar has no buttons');
+  const footBox = await sheet.locator('.journal-sheet__foot').boundingBox();
+  const vh = await page.evaluate(() => innerHeight);
+  check(footBox && footBox.y >= 0 && footBox.y + footBox.height <= vh + 1, `journal: the footer is off screen in focus mode (${JSON.stringify(footBox)})`);
+  await format.click();
+  await toolbar.first().waitFor({ state: 'detached', timeout: 5000 });
   await page.keyboard.press('Escape');
   await page.waitForTimeout(300);
   check(await page.locator('.journal-sheet--focus').count() === 0, 'journal: Esc did not leave focus mode');

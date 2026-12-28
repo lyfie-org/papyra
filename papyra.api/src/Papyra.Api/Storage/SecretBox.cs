@@ -75,12 +75,14 @@ public static class SecretSettings
         Channels.ChannelKeys.TelegramBotToken,
         Channels.ChannelKeys.DiscordBotToken,
         Channels.ChannelKeys.NtfyToken,
+        Speech.SpeechKeys.Key,
     };
 
     /// <summary>A plain-words name for a secret setting, for the log (the key itself reads like a file name).</summary>
     public static string Describe(string key) => key switch
     {
         SmtpKeys.Password => "The saved email password",
+        Speech.SpeechKeys.Key => "The saved transcription key",
         OidcKeys.ClientSecret => "The saved SSO client secret",
         InstanceBackupKeys.GitToken => "The saved server backup token",
         Channels.ChannelKeys.TelegramBotToken => "The saved Telegram bot token",

@@ -2,11 +2,11 @@
 title: Notifications
 summary: Email, ntfy, Discord and Telegram. What each can tell you, how to connect them, and exactly what leaves your server when you do.
 group: In depth
-order: 5
+order: 6
 ---
 
-Papyra can tell you when someone mentions you, shares a note, comments, when a backup fails, and a few
-other things. **Email** is built in. An administrator can also switch on **ntfy**, **Discord** and
+Papyra can tell you when someone mentions you, shares a note, comments, when a backup fails, when a
+[to-do is due](/docs/todo/), and a few other things. **Email** is built in. An administrator can also switch on **ntfy**, **Discord** and
 **Telegram**, and each person then connects their own. Nothing here is on until an administrator turns it on,
 and nothing is sent to a place until the person it belongs to has confirmed it is theirs.
 
@@ -64,11 +64,18 @@ address is stored sealed and is never shown again.
 The link works once and for 10 minutes. No address is typed anywhere: the one-time code in the link is what
 proves the Telegram chat is yours.
 
+### Sending things back
+
+A connected Telegram chat, Discord direct message or ntfy topic can also add to Papyra. It is off until you
+switch it on: see [Capture by message](/docs/capture-bot/).
+
 ## What gets sent
 
 By default, **a short generic line** and nothing else: *You were mentioned in a note*, *A note was shared
 with you*, *Your backup needs attention*. No names, no note titles, no text from any note. Locked notes can't
-be shared, commented on or mentioned from, so nothing about them is ever sent.
+be shared, commented on or mentioned from, and to-do reminders never read them, so nothing about them is ever
+sent. A to-do reminder says at most how many items are due, never their words; email is the one place that lists
+them.
 
 After you connect a place, **What it shows** lets you choose **The line with names and note titles**.
 Then the line is the same subject an email would have, such as *@bea shared “Trip plan” with you*. Note text
@@ -137,13 +144,15 @@ didn't choose. What the update check asks is on [its own page](/docs/update-chec
 | --- | --- | --- | --- |
 | Update check | `api.github.com` | A plain request for the latest release, once a day. Nothing about your install. **On by default; one setting turns it off.** | Nobody: it is the default |
 | Email | The mail server in *Administration → Email* | The notice or message | An administrator |
-| ntfy | The ntfy server in *Administration → Notifications* | One short line, an optional link, the access token if set | An administrator, then each person |
+| ntfy | The ntfy server in *Administration → Notifications* | One short line, an optional link, the access token if set. For a person who has turned capture on, it also keeps a connection open to read what they send, fetches their pictures and recordings, and sends a short reply | An administrator, then each person |
 | Discord webhook | `discord.com` (the address the person pasted) | One short line as a small card, an optional link | The person |
-| Discord direct message | `discord.com/api` | The same card, and the confirmation code | An administrator, then each person |
-| Telegram | `api.telegram.org` | The same line as text; also asks Telegram for the messages sent to the bot | An administrator, then each person |
+| Discord direct message | `discord.com/api`; with capture on, also `gateway.discord.gg` and `cdn.discordapp.com` | The same card, and the confirmation code. While someone has capture on, the server also keeps one connection open to receive their messages, fetches their pictures and voice messages, and sends a short reply | An administrator, then each person |
+| Telegram | `api.telegram.org` | The same line as text; also asks Telegram for the messages sent to the bot. For a person who has turned capture on, it fetches their pictures and voice messages and sends a short reply | An administrator, then each person |
 | Git backup | The repository in *Settings → Git backup* | Your notes, plain or encrypted as you chose | Each person |
 | Webhooks | The addresses a person registered | The event's details | Each person |
 | Link cards and saved articles | The sites a note links to | A page request from your server; only public addresses | Happens when a note holds a link |
+| Clips | The clipped page, or the sites its pictures are on | A page or picture request, only when a clip asks your server to read the page or save its images; only public addresses | Each person, when clipping |
+| Speech model | `huggingface.co` and the download server it points to, or your own mirror | A request for the model file, when an administrator asks for it. Nothing about you or your notes; transcription itself runs on your server | An administrator |
 | Single sign-on | The identity provider in *Administration → Single sign-on* | The sign-in exchange | An administrator |
 
 What you send to ntfy, Discord or Telegram travels through the service you chose, which sees it. That is why

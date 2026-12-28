@@ -30,17 +30,21 @@ public sealed class MediaJobsTests
     {
         public int Calls;
         public int FailuresLeft;
+        public TaskCompletionSource? Hold;
+        public readonly TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public string Kind => MediaTextStore.Ocr;
         public bool Enabled => true;
         public bool Accepts(string fileName) => fileName.EndsWith(".png", StringComparison.OrdinalIgnoreCase);
-        public Task<string> ExtractAsync(string mediaPath, CancellationToken ct)
+        public async Task<string> ExtractAsync(string mediaPath, CancellationToken ct)
         {
+            Started.TrySetResult();
+            if (Hold is not null) await Hold.Task.WaitAsync(ct);
             Interlocked.Increment(ref Calls);
             if (Interlocked.Decrement(ref FailuresLeft) >= 0) throw new IOException("engine busy");
             var name = Path.GetFileName(mediaPath);
-            return Task.FromResult(name.StartsWith("receipt") ? "TOTAL DUE invoicezz42"
+            return name.StartsWith("receipt") ? "TOTAL DUE invoicezz42"
                 : name.StartsWith("passport") ? "passportzz9 secret"
-                : "");
+                : "";
         }
     }
 
@@ -153,6 +157,134 @@ public sealed class MediaJobsTests
             await WriteNoteAsync(owner, "n1", $"again ![[{receipt}]]");
             await Task.Delay(500);
             Assert.Equal(MediaJobQueue.MaxAttempts, ocr.Calls);
+        }
+        finally { Cleanup(factory, dir); }
+    }
+
+    // ── Locked notes ──────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task TextReadFromALockedNotesPicture_IsSealedOnDisk_AndStillReadWithTheVaultOpen()
+    {
+        var (factory, dir) = NewApp(new FakeOcr());
+        try
+        {
+            var owner = await OwnerAsync(factory);
+            var passport = await UploadAsync(owner, Png, "passport.png");
+            await WriteNoteAsync(owner, "s1", $"![[{passport}]]", secure: true);
+
+            Assert.True(await EventuallyAsync(() => Task.FromResult(File.Exists(Sidecar(dir, passport)))));
+            Assert.True(IsSealed(Sidecar(dir, passport)), "the words of a locked picture were left readable");
+
+            await UnlockAsync(owner);
+            var text = await owner.GetFromJsonAsync<JsonElement>($"/api/media/{passport}/text");
+            Assert.Equal("passportzz9 secret", text.GetProperty("text").GetString());
+        }
+        finally { Cleanup(factory, dir); }
+    }
+
+    [Fact]
+    public async Task Locking_SealsTextAlreadyRead_AlsoOfAFileTakenOutEarlier_AndUnlockingKeepsItSearchable()
+    {
+        var (factory, dir) = NewApp(new FakeOcr());
+        try
+        {
+            var owner = await OwnerAsync(factory);
+            var receipt = await UploadAsync(owner, Png, "receipt.png");
+            var passport = await UploadAsync(owner, Png, "passport.png");
+            await WriteNoteAsync(owner, "n1", $"![[{receipt}]] ![[{passport}]]");
+            Assert.True(await EventuallyAsync(() => Task.FromResult(
+                File.Exists(Sidecar(dir, receipt)) && File.Exists(Sidecar(dir, passport)))));
+            await WriteNoteAsync(owner, "n1", $"![[{receipt}]]");
+            Assert.False(IsSealed(Sidecar(dir, receipt)));
+
+            await WriteNoteAsync(owner, "n1", $"![[{receipt}]]", secure: true);
+            Assert.True(IsSealed(Sidecar(dir, receipt)), "locking left the words readable");
+            Assert.True(IsSealed(Sidecar(dir, passport)), "a picture only the locked note's history shows stayed readable");
+
+            await UnlockAsync(owner);
+            await WriteNoteAsync(owner, "n1", $"![[{receipt}]]", secure: false);
+            Assert.Contains("n1", await SearchAsync(owner, "invoicezz42"));
+        }
+        finally { Cleanup(factory, dir); }
+    }
+
+    [Fact]
+    public async Task TextOfAFileAnOpenNoteAlsoShows_StaysReadable()
+    {
+        var (factory, dir) = NewApp(new FakeOcr());
+        try
+        {
+            var owner = await OwnerAsync(factory);
+            var receipt = await UploadAsync(owner, Png, "receipt.png");
+            await WriteNoteAsync(owner, "n1", $"![[{receipt}]]");
+            Assert.True(await EventuallyAsync(() => Task.FromResult(File.Exists(Sidecar(dir, receipt)))));
+
+            await WriteNoteAsync(owner, "s1", $"![[{receipt}]]", secure: true);
+
+            Assert.False(IsSealed(Sidecar(dir, receipt)));
+            Assert.Contains("n1", await SearchAsync(owner, "invoicezz42"));
+        }
+        finally { Cleanup(factory, dir); }
+    }
+
+    [Fact]
+    public async Task LockingAJournalDay_SealsTheTextOfItsPicture()
+    {
+        var (factory, dir) = NewApp(new FakeOcr());
+        try
+        {
+            var owner = await OwnerAsync(factory);
+            var today = (await owner.GetFromJsonAsync<JsonElement>("/api/journal/today")).GetProperty("date").GetString();
+            var receipt = await UploadAsync(owner, Png, "receipt.png");
+            Assert.True((await owner.PutAsJsonAsync($"/api/journal/{today}", new { body = $"![[{receipt}]]" })).IsSuccessStatusCode);
+            Assert.True(await EventuallyAsync(() => Task.FromResult(File.Exists(Sidecar(dir, receipt)))));
+
+            Assert.True((await owner.PutAsJsonAsync($"/api/journal/{today}", new { secure = true })).IsSuccessStatusCode);
+
+            Assert.True(IsSealed(Sidecar(dir, receipt)), "a locked day's words stayed readable");
+        }
+        finally { Cleanup(factory, dir); }
+    }
+
+    [Fact]
+    public async Task ANoteLockedWhileItsPictureIsBeingRead_StillEndsUpSealed()
+    {
+        var ocr = new FakeOcr { Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) };
+        var (factory, dir) = NewApp(ocr);
+        try
+        {
+            var owner = await OwnerAsync(factory);
+            var receipt = await UploadAsync(owner, Png, "receipt.png");
+            await WriteNoteAsync(owner, "n1", $"![[{receipt}]]");
+            await ocr.Started.Task.WaitAsync(TimeSpan.FromSeconds(15));
+
+            await WriteNoteAsync(owner, "n1", $"![[{receipt}]]", secure: true);
+            ocr.Hold.SetResult();
+
+            Assert.True(await EventuallyAsync(() => Task.FromResult(File.Exists(Sidecar(dir, receipt)))));
+            Assert.True(IsSealed(Sidecar(dir, receipt)));
+        }
+        finally { Cleanup(factory, dir); }
+    }
+
+    [Fact]
+    public async Task TextLeftReadableByAnEarlierVersion_IsSealedAtStart()
+    {
+        var (factory, dir) = NewApp(new FakeOcr());
+        try
+        {
+            var owner = await OwnerAsync(factory);
+            var passport = await UploadAsync(owner, Png, "passport.png");
+            await WriteNoteAsync(owner, "s1", $"![[{passport}]]", secure: true);
+            Assert.True(await EventuallyAsync(() => Task.FromResult(File.Exists(Sidecar(dir, passport)))));
+            await File.WriteAllTextAsync(Sidecar(dir, passport), "left readable");
+
+            await factory.Services.GetRequiredService<LockedNoteSealer>().SweepAsync(CancellationToken.None);
+
+            Assert.True(IsSealed(Sidecar(dir, passport)));
+            Assert.Equal("left readable",
+                factory.Services.GetRequiredService<MediaTextStore>().Read("1", passport, MediaTextStore.Ocr));
         }
         finally { Cleanup(factory, dir); }
     }
@@ -347,6 +479,19 @@ public sealed class MediaJobsTests
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
+
+    private static string Sidecar(string dir, string name) =>
+        Path.Combine(dir, "users", "1", ".papyra", "media", name + ".ocr.txt");
+
+    private static bool IsSealed(string path) =>
+        File.ReadAllText(path).StartsWith(LockedNoteCipher.Prefix, StringComparison.Ordinal);
+
+    private static async Task UnlockAsync(HttpClient client)
+    {
+        var res = await client.PostAsJsonAsync("/api/auth/vault/unlock", new { pin = TestAuth.VaultPin });
+        var token = (await res.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("unlockToken").GetString()!;
+        client.DefaultRequestHeaders.Add("X-Unlock-Token", token);
+    }
 
     private static (WebApplicationFactory<Program> Factory, string Dir) NewApp(IMediaJobHandler? handler, bool pin = true)
     {

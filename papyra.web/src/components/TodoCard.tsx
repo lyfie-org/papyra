@@ -11,24 +11,17 @@ import ShareDialog from './ShareDialog';
 import { InlineMarkdown } from './MarkdownPreview';
 import { tintInkClass } from '../lib/noteColors';
 import { useResolvedTheme } from '../hooks/useTheme';
-
-// Matches a markdown task line: leading bullet, [ ] or [x], then the label.
-const CHECK = /^(\s*[-*+]\s+)\[([ xX])\]\s?(.*)$/;
-
-interface TodoItem { line: number; checked: boolean; text: string; depth: number }
-
-function parse(body: string): { lines: string[]; items: TodoItem[] } {
-  const lines = body.split('\n');
-  const items: TodoItem[] = [];
-  lines.forEach((line, i) => {
-    const m = CHECK.exec(line);
-    // Nesting as the editor writes it: 4 spaces (or a tab) per level.
-    if (m) items.push({ line: i, checked: m[2].toLowerCase() === 'x', text: m[3], depth: Math.floor(m[1].replace(/\t/g, '    ').search(/\S/) / 4) });
-  });
-  return { lines, items };
-}
+import { parseChecklistLines, removeLine, restoreLine, setDueOnLine, setItemMark } from '../lib/checklist';
+import { setAskBeforeRemoving, useAskBeforeRemoving } from '../hooks/useAskBeforeRemoving';
+import { useConfirm } from '../lib/confirmContext';
+import { useToast } from '../lib/toastContext';
+import { useT } from '../i18n/store';
+import { useTodoToday } from '../hooks/useTodoToday';
+import DueChip from './DueChip';
 
 function stop(e: React.MouseEvent) { e.preventDefault(); e.stopPropagation(); }
+
+const UNDO_MS = 10_000;
 
 // A todo note rendered as an interactive checklist. Toggling an item rewrites the
 // `- [ ]`/`- [x]` marker in the body and PUTs the whole note (kind preserved).
@@ -39,7 +32,13 @@ function TodoCard({ note }: { note: Note }) {
   const trashNote = useTrashNote();
   const navigate = useNavigate();
   const idBase = useId();
-  const { lines, items } = parse(note.body);
+  const today = useTodoToday();
+  const t = useT();
+  const confirm = useConfirm();
+  const { toast } = useToast();
+  const askFirst = useAskBeforeRemoving();
+  const lines = note.body.split('\n');
+  const items = parseChecklistLines(note.body);
   const done = items.filter(i => i.checked).length;
 
   const title = note.title.trim() || 'Untitled';
@@ -54,21 +53,59 @@ function TodoCard({ note }: { note: Note }) {
       title: note.title, tags: note.tags, color: note.color,
       pinned: note.pinned, archived: note.archived, kind: 'todo', body,
     }, note.updated);
-    queryClient.invalidateQueries({ queryKey: ['notes'] });
+    await queryClient.invalidateQueries({ queryKey: ['notes'] });
+  }
+
+  // The list as it is now, which may have moved on since this render (a question
+  // was open, or an Undo comes seconds later).
+  function latest(): Note {
+    return queryClient.getQueryData<Note[]>(['notes'])?.find((n) => n.id === note.id) ?? note;
+  }
+
+  async function rewrite(change: (current: string) => string | null) {
+    const now = latest();
+    const body = change(now.body);
+    if (body === null) return;
+    await putNote(now.id, {
+      title: now.title, tags: now.tags, color: now.color,
+      pinned: now.pinned, archived: now.archived, kind: 'todo', body,
+    }, now.updated);
+    await queryClient.invalidateQueries({ queryKey: ['notes'] });
+  }
+
+  function setDue(line: number, due: string | null, time: string | null) {
+    void putBody(setDueOnLine(note.body, line, due, time));
   }
 
   function toggle(line: number) {
-    const m = CHECK.exec(lines[line]);
-    if (!m) return;
+    const item = items.find(i => i.line === line);
+    if (!item) return;
     const next = [...lines];
-    next[line] = `${m[1]}[${m[2].toLowerCase() === 'x' ? ' ' : 'x'}] ${m[3]}`;
+    next[line] = setItemMark(lines[line], !item.checked);
     void putBody(next.join('\n'));
   }
 
-  // Remove one item's line (children it had simply move up a level).
-  function removeItem(line: number) {
-    const next = lines.filter((_, i) => i !== line);
-    void putBody(next.join('\n'));
+  // Remove one item's line (children it had simply move up a level). Asked first
+  // unless the person turned that off, and always undoable for a while.
+  async function removeItem(line: number, text: string) {
+    const raw = lines[line];
+    const item = text || t('todo.remove.empty');
+    if (askFirst && !(await confirm({
+      title: t('todo.remove.title'),
+      body: t('todo.remove.body', { item }),
+      confirmLabel: t('todo.remove.confirm'),
+      destructive: true,
+      remember: { label: t('todo.remove.dontAsk'), onRemember: () => setAskBeforeRemoving(false) },
+    }))) return;
+
+    const result = removeLine(latest().body, line, raw);
+    if (!result) return;
+    const done = rewrite(() => result.body);
+    toast(t('todo.remove.done', { item }), {
+      label: t('todo.remove.undo'),
+      onClick: () => void done.then(() => rewrite((current) => restoreLine(current, result.removed))),
+    }, UNDO_MS);
+    await done;
   }
 
   async function togglePin() {
@@ -149,13 +186,33 @@ function TodoCard({ note }: { note: Note }) {
             >
               <span aria-hidden="true">{item.checked ? '✓' : ''}</span>
             </button>
-            <span className="todo-card__text" id={`${idBase}-item-${item.line}`}>{item.text ? <InlineMarkdown text={item.text} /> : '—'}</span>
+            <span className="todo-card__main">
+              <span className="todo-card__text" id={`${idBase}-item-${item.line}`}>{item.text ? <InlineMarkdown text={item.text} /> : '—'}</span>
+              {item.due && (
+                <DueChip
+                  due={item.due}
+                  dueTime={item.dueTime ?? null}
+                  today={today}
+                  item={item.text || '—'}
+                  onChange={(due, time) => setDue(item.line, due, time)}
+                />
+              )}
+            </span>
+            {!item.due && (
+              <DueChip
+                due={null}
+                dueTime={null}
+                today={today}
+                item={item.text || '—'}
+                onChange={(due, time) => setDue(item.line, due, time)}
+              />
+            )}
             <button
               type="button"
               className="todo-card__remove"
               aria-label={`Remove “${item.text || 'empty item'}”`}
               data-tooltip="Remove item"
-              onClick={(e) => { stop(e); removeItem(item.line); }}
+              onClick={(e) => { stop(e); void removeItem(item.line, item.text); }}
             >
               <X size={13} aria-hidden="true" />
             </button>

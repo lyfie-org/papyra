@@ -56,3 +56,35 @@ describe('useSyncEngine and the journal switch', () => {
     expect(flushJournalOutbox).not.toHaveBeenCalled();
   });
 });
+
+describe('useSyncEngine coming back to the foreground', () => {
+  const shown = (hidden: boolean) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+
+  it('sends the queue at once instead of waiting for the retry timer', async () => {
+    renderHook(() => useSyncEngine(), { wrapper });
+    await waitFor(() => expect(flushOutbox).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 50));
+    vi.mocked(flushOutbox).mockClear();
+    shown(true);
+    expect(flushOutbox).not.toHaveBeenCalled();
+    shown(false);
+    await waitFor(() => expect(flushOutbox).toHaveBeenCalledTimes(1));
+  });
+
+  it('never replays the queue twice at once', async () => {
+    let finish = () => {};
+    vi.mocked(flushOutbox).mockImplementationOnce(
+      () => new Promise((resolve) => { finish = () => resolve({ synced: 0, conflicts: [] }); }),
+    );
+    renderHook(() => useSyncEngine(), { wrapper });
+    await waitFor(() => expect(flushOutbox).toHaveBeenCalledTimes(1));
+    shown(false);
+    window.dispatchEvent(new Event('online'));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(flushOutbox).toHaveBeenCalledTimes(1);
+    finish();
+  });
+});

@@ -19,7 +19,8 @@ defaults are what most installations want.
 | `PAPYRA_TRUSTED_PROXIES` | — | Proxy IPs whose forwarded headers to believe. |
 | `PAPYRA_WEBAUTHN_DOMAIN` | `localhost` | Bare hostname passkeys are bound to. |
 | `PAPYRA_WEBAUTHN_ORIGINS` | — | Full origins passkeys may be used from. |
-| `PAPYRA_WHISPER_MODEL_PATH` | — | Enables audio transcription. |
+| `PAPYRA_WHISPER_MODEL_PATH` | — | Use a speech model file you supply, in place of the one downloaded in the app. [Details](#a-model-file-of-your-own). |
+| `PAPYRA_WHISPER_MODEL_URL` | Hugging Face | Where a speech model is downloaded from, for a mirror of your own. [Details](#a-model-file-of-your-own). |
 | `PAPYRA_OCR_TESSDATA_PATH` | — | Enables OCR of images. |
 | `PAPYRA_UPDATE_CHECK_ENABLED` | `true` | The daily check for a newer version. Set `false` to turn it off. |
 | `PAPYRA_NTFY_URL`, `PAPYRA_NTFY_TOKEN` | — | Set ntfy up on first start instead of in Settings. Read once. [Details](/docs/notifications/#in-your-compose-file). |
@@ -101,11 +102,80 @@ editing a compose file and restarting a container:
 - **SSO / OIDC**: Administration → Single sign-on, applied without a restart
 - **SMTP**: Administration → Email
 - **Notification services** (ntfy, Discord, Telegram): Administration → Notifications. See [Notifications](/docs/notifications/)
+- **Voice notes**: Administration → Voice notes. See [below](#voice-notes)
 - **Trash retention**: Settings → Your data
 - **Git backup**: Settings → Git backup, per account
 
+## Voice notes
+
+Papyra can turn talking into text, two ways:
+
+- **Speak to type.** Choose it under a note or a journal day, talk, and the words are typed
+  where your cursor is each time you pause. No recording is kept.
+- **Voice note.** A recording stays in the note or day, with a written copy of what was said.
+
+Both need voice to text to be turned on once, by an administrator, under
+*Administration → Voice notes*. It runs on your own server: what you say is not sent
+anywhere else. Without it you can still record voice notes; they just aren't written out.
+
+The browser only allows the microphone over `https` (or on `localhost`), so the two buttons
+are hidden on a plain `http` address. See [HTTPS](/docs/https/).
+
+In a note, a voice note's words are added at the end as a quote. In the
+[journal](/docs/journal/#photos-and-voice-notes), a label under the recording shows them and
+you add them to the day when you want. A voice message sent to your bot gets them directly
+under it. Recordings in locked notes and locked days are never written out (speak to type
+still works there), and words written out before you locked something are
+[sealed with it](/docs/security/#what-papyra-does-not-claim).
+
+### Turning it on
+
+Choose **Turn on**, pick the languages you speak and choose **Download and turn on**.
+
+| Model | Download | Choose it for |
+| --- | --- | --- |
+| English, standard | 148 MB | English, on an ordinary computer |
+| English, fast | 78 MB | English, on a small computer |
+| Many languages, standard | 148 MB | Other languages, or a mix |
+| Many languages, fast | 78 MB | Other languages, on a small computer |
+
+The download is made once, from Hugging Face. It picks up where it stopped, is checked
+against a known checksum, and is tried out before it is used. It is kept in
+`/data/.papyra/models/`, and needs about 100 MB of free space beyond its own size.
+Choosing other languages replaces it; **Turn off and delete** removes it.
+
+On a **Raspberry Pi** (with a 64-bit system) or another small computer, start with a
+*small computer* model. Recordings are written out one at a time in the background, so a slow
+machine means the words arrive later, not that you wait to record.
+
+It reads WAV, which is what Papyra's recorder saves while voice to text is on (about 2 MB a
+minute), and the Ogg/Opus voice messages that chat apps send. Other audio, such as an MP3
+or M4A you attach, is kept but not written out.
+
+Recordings you already had show a **Write out** button. WAV recordings you don't press it
+for are written out after the server next restarts.
+
+### What each person can change
+
+Under *Settings → Journal → Voice notes*:
+
+- **Write a copy of my voice notes.** On to begin with.
+- **Add the words to my journal day automatically.** Off to begin with.
+
+Neither changes speak to type, which only runs when you choose it.
+
+### A model file of your own
+
+For a server with no internet access, or to use a model other than the four offered,
+`PAPYRA_WHISPER_MODEL_PATH` points Papyra at a whisper.cpp (`ggml`) model file you supply.
+The app then offers no download.
+
+`PAPYRA_WHISPER_MODEL_URL` keeps the download in the app but fetches it from your own
+mirror, which may be on your network. Papyra asks it for the file by name
+(`ggml-base.en.bin`, `ggml-tiny.en.bin`, `ggml-base.bin` or `ggml-tiny.bin`) and accepts
+only the exact file published for [whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp).
+
 ## Optional extras, off unless configured
 
-`PAPYRA_WHISPER_MODEL_PATH` enables local audio transcription, and
-`PAPYRA_OCR_TESSDATA_PATH` enables OCR of images into searchable text. Both are
-no-ops until you point them at model data, and neither sends anything anywhere.
+`PAPYRA_OCR_TESSDATA_PATH` enables OCR of images into searchable text. It does nothing
+until you point it at model data, and sends nothing anywhere.

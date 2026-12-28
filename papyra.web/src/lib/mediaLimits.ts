@@ -7,6 +7,8 @@
 export interface MediaLimitTable {
   /** The server reads the words out of a .wav recording (a Whisper model is set up). */
   transcription?: boolean;
+  writesOut?: boolean;
+  dictation?: boolean;
   limits: { image: number; gif: number; audio: number; video: number; document: number; other: number };
   extensions: { image: string[]; audio: string[]; video: string[]; document: string[] };
 }
@@ -28,6 +30,12 @@ export function loadMediaLimits(fetcher: typeof fetch = (...a) => fetch(...a)): 
     .catch(() => null)
     .finally(() => { loading = null; });
   return loading;
+}
+
+export function refreshMediaLimits(fetcher: typeof fetch = (...a) => fetch(...a)): Promise<MediaLimitTable | null> {
+  return fetcher('/api/media/limits')
+    .then(async (res) => (res.ok ? (table = (await res.json()) as MediaLimitTable) : table))
+    .catch(() => table);
 }
 
 /** For tests. */

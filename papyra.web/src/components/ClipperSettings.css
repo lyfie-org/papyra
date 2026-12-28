@@ -1,0 +1,4 @@
+.clipper-settings a.setting-row__action { text-decoration: none; }
+.clipper-settings__result { margin: 0; font-size: var(--fs-sm); color: var(--text-h); }
+.clipper-settings__result a { color: var(--accent-text); }
+.clipper-settings__result.is-error { color: var(--danger); }

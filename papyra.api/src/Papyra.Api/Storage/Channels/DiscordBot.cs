@@ -10,8 +10,8 @@ public sealed record DiscordBotInfo(string Id, string Username);
 
 /// <summary>
 /// The few Discord calls Papyra makes as the admin's bot: who the bot is, and a direct message to a person.
-/// Sending needs only plain HTTP — open (or reuse) the DM channel with the person, post into it — so no
-/// gateway connection and no heavy dependency. The bot's token is in every request; it never reaches a log
+/// Sending needs only plain HTTP — open (or reuse) the DM channel with the person, post into it. Receiving
+/// (capture) uses <see cref="DiscordGateway"/>. The bot's token is in every request; it never reaches a log
 /// or an error message, and failures are described in Papyra's own words.
 /// </summary>
 public sealed class DiscordBot(OutboundPolicy outbound)
@@ -29,12 +29,12 @@ public sealed class DiscordBot(OutboundPolicy outbound)
     public const string CannotMessage =
         "Discord won't let the bot message you. Share a server with the bot, and allow direct messages from server members in Discord's privacy settings.";
 
-    private async Task<Reply> CallAsync(string token, HttpMethod method, string path, object? payload, CancellationToken ct)
+    private async Task<Reply> CallAsync(string? token, HttpMethod method, string path, object? payload, CancellationToken ct)
     {
         try
         {
             using var request = new HttpRequestMessage(method, ApiBase + path);
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bot", token);
+            if (token is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bot", token);
             if (payload is not null) request.Content = JsonContent.Create(payload);
             using var response = await outbound.Client.SendAsync(request, ct);
             var http = (int)response.StatusCode;
@@ -99,6 +99,43 @@ public sealed class DiscordBot(OutboundPolicy outbound)
         if (sent.Http == 404) _dmChannels.TryRemove(userId, out _); // the conversation is gone: open it afresh next time
         return Map(sent);
     }
+
+    public async Task<(string? Url, bool Refused)> GatewayUrlAsync(string token, CancellationToken ct)
+    {
+        var reply = await CallAsync(token, HttpMethod.Get, "/gateway/bot", null, ct);
+        if (reply.Http is 401 or 403) return (null, true);
+        var url = reply.Http is >= 200 and < 300 && reply.Body?.TryGetProperty("url", out var u) == true ? u.GetString() : null;
+        return (url is not null && IsGatewayAddress(url) ? url : null, false);
+    }
+
+    public async Task<bool> PostAsync(string token, string channelId, object message, CancellationToken ct)
+    {
+        if (channelId.Length == 0 || !channelId.All(char.IsAsciiDigit)) return false;
+        var reply = await CallAsync(token, HttpMethod.Post, $"/channels/{channelId}/messages", message, ct);
+        return reply.Http is >= 200 and < 300;
+    }
+
+    public async Task AnswerInteractionAsync(string interactionId, string interactionToken, string? text, CancellationToken ct)
+    {
+        if (!interactionId.All(char.IsAsciiDigit)) return;
+        object answer = text is null
+            ? new { type = 6 }
+            : new { type = 7, data = new { content = text, components = Array.Empty<object>() } };
+        await CallAsync(null, HttpMethod.Post,
+            $"/interactions/{interactionId}/{Uri.EscapeDataString(interactionToken)}/callback", answer, ct);
+    }
+
+    public bool IsGatewayAddress(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri)
+        && (ApiBase == DefaultApi
+            ? uri.Scheme == "wss" && (uri.Host == "gateway.discord.gg" || uri.Host.EndsWith(".discord.gg", StringComparison.Ordinal))
+            : uri.Host == new Uri(ApiBase).Host);
+
+    public bool IsFileAddress(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri)
+        && (ApiBase == DefaultApi
+            ? uri.Scheme == "https" && uri.Host is "cdn.discordapp.com" or "media.discordapp.net"
+            : uri.Authority == new Uri(ApiBase).Authority);
 
     private static ChannelSendResult Map(Reply reply) => reply.Http switch
     {

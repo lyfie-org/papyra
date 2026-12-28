@@ -30,6 +30,7 @@ export function useJournalSession(date: string, unlockToken?: string | null) {
   const query = useQuery({
     queryKey: [...JOURNAL_KEY, 'entry', date, !!unlockToken],
     queryFn: () => fetchEntry(date, unlockToken),
+    networkMode: 'always',
     // Never refetched behind the writer's back: the hook merges what the server says on each save.
     staleTime: Infinity,
     gcTime: 0,

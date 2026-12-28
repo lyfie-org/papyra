@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle } from 'lucide-react';
 import { useDialogFocus } from '../hooks/useDialogFocus';
@@ -13,6 +13,7 @@ interface Props {
   cancelLabel?: string;
   /** Red treatment for anything unrecoverable. */
   destructive?: boolean;
+  remember?: { label: string; onRemember: () => void };
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -30,8 +31,9 @@ interface Props {
  * what is lost.
  */
 export default function ConfirmDialog({
-  title, body, confirmLabel, cancelLabel = 'Cancel', destructive, onConfirm, onCancel,
+  title, body, confirmLabel, cancelLabel = 'Cancel', destructive, remember, onConfirm, onCancel,
 }: Props) {
+  const [remembered, setRemembered] = useState(false);
   const ref = useRef<HTMLDivElement | null>(null);
   useDialogFocus(ref);
   const confirmRef = useRef<HTMLButtonElement | null>(null);
@@ -77,6 +79,12 @@ export default function ConfirmDialog({
         {destructive && <AlertTriangle className="confirm__icon" size={20} aria-hidden="true" />}
         <h2 className="confirm__title" id="confirm-title">{title}</h2>
         <p className="confirm__body" id="confirm-body">{body}</p>
+        {remember && (
+          <label className="confirm__remember">
+            <input type="checkbox" checked={remembered} onChange={e => setRemembered(e.target.checked)} />
+            {remember.label}
+          </label>
+        )}
         <div className="confirm__actions">
           <button ref={confirmRef} type="button" className="confirm__btn" onClick={onCancel}>
             {cancelLabel}
@@ -84,7 +92,10 @@ export default function ConfirmDialog({
           <button
             type="button"
             className={`confirm__btn confirm__btn--go${destructive ? ' confirm__btn--danger' : ''}`}
-            onClick={onConfirm}
+            onClick={() => {
+              if (remembered) remember?.onRemember();
+              onConfirm();
+            }}
           >
             {confirmLabel}
           </button>

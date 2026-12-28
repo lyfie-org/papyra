@@ -174,7 +174,7 @@ public sealed class SearchIndexService : IDisposable
     // Relevance-ranked search over title/body/tags, fenced to one tenant. Returns
     // id + title + score; the snippet is built by the caller from the live body
     // (body isn't stored).
-    public IReadOnlyList<SearchHit> Search(string userId, string queryText, int max = 50)
+    public IReadOnlyList<SearchHit> Search(string userId, string queryText, int max = 50, Func<string, bool>? skip = null)
     {
         if (string.IsNullOrWhiteSpace(queryText)) return [];
 
@@ -189,7 +189,7 @@ public sealed class SearchIndexService : IDisposable
             { ParseQuery(queryText), Occur.MUST },
         };
 
-        var hits = searcher.Search(query, max).ScoreDocs;
+        var hits = searcher.Search(query, skip is null ? max : Math.Max(1, reader.MaxDoc)).ScoreDocs;
         // One document per note (attachment text lives in the note's own doc). The
         // noteId fallback still reads documents an older build wrote per OCR file
         // until the next rebuild drops them.
@@ -198,7 +198,7 @@ public sealed class SearchIndexService : IDisposable
         {
             var doc = searcher.Doc(h.Doc);
             var noteId = doc.Get("noteId") ?? doc.Get("id");
-            if (string.IsNullOrEmpty(noteId)) continue;
+            if (string.IsNullOrEmpty(noteId) || skip?.Invoke(noteId) == true) continue;
             var title = doc.Get("title") ?? string.Empty;
 
             if (byNote.TryGetValue(noteId, out var existing))
@@ -212,7 +212,7 @@ public sealed class SearchIndexService : IDisposable
                 byNote[noteId] = new SearchHit(noteId, title, h.Score);
             }
         }
-        return byNote.Values.OrderByDescending(r => r.Score).ToList();
+        return byNote.Values.OrderByDescending(r => r.Score).Take(max).ToList();
     }
 
     // Title matches computed in memory, for notes whose titles never enter the

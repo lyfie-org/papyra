@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.TestHost;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -24,7 +25,9 @@ public sealed class JournalEndpointsTests
         public string FileFor(string date) => Path.Combine(Notes, "journal", date[..4], date.Substring(5, 2), date + ".md");
     }
 
-    internal static async Task WithAppAsync(Func<App, Task> test, string? timeZone = null)
+    internal static async Task WithAppAsync(
+        Func<App, Task> test, string? timeZone = null, Action<IServiceCollection>? services = null,
+        IReadOnlyDictionary<string, string>? settings = null)
     {
         var dir = Path.Combine(Path.GetTempPath(), "papyra-journal-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
@@ -32,6 +35,8 @@ public sealed class JournalEndpointsTests
         {
             b.UseEnvironment("Development");
             b.UseSetting("Papyra:DataDir", dir);
+            foreach (var (key, value) in settings ?? new Dictionary<string, string>()) b.UseSetting(key, value);
+            if (services is not null) b.ConfigureTestServices(services);
         });
         try
         {

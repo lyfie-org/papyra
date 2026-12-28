@@ -36,6 +36,7 @@ public static class EnvAliases
         ("PAPYRA_OLLAMA_URL", "Ollama:BaseUrl"),
         ("PAPYRA_WEBAUTHN_DOMAIN", "WebAuthn:ServerDomain"),
         ("PAPYRA_WHISPER_MODEL_PATH", "Whisper:ModelPath"),
+        ("PAPYRA_WHISPER_MODEL_URL", "Whisper:ModelUrl"),
         ("PAPYRA_OCR_TESSDATA_PATH", "Ocr:TessDataPath"),
         // Chat notifications: imported once on first start (see ChannelSeed), then edited in the app.
         ("PAPYRA_NTFY_URL", "Channels:Ntfy:Url"),

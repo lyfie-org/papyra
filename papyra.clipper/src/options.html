@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Papyra clipper settings</title>
+    <link rel="stylesheet" href="fonts/fonts.css" />
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="ui.css" />
+  </head>
+  <body class="options-page">
+    <main>
+      <header class="hero">
+        <img src="icons/128.png" alt="" width="64" height="64" />
+        <h1>Papyra Web Clipper</h1>
+        <p>Save pages, chats and documents to your own server, and nowhere else.</p>
+      </header>
+
+      <ol class="stepper" id="stepper">
+        <li data-step="1"><span class="dot">1</span><span>Your server</span></li>
+        <li data-step="2"><span class="dot">2</span><span>Allow it</span></li>
+        <li data-step="3"><span class="dot">3</span><span>Ready</span></li>
+      </ol>
+
+      <section class="card" id="setup" hidden>
+        <form id="connect-form" novalidate>
+          <h2>Where is your Papyra?</h2>
+          <label class="field"><span>Server address</span><input id="server" type="url" placeholder="https://papyra.example.com" autocomplete="url" spellcheck="false" /></label>
+          <p class="warn" id="exposed" hidden></p>
+          <button type="submit" class="primary big" id="connect-button">Connect</button>
+        </form>
+        <details class="fold">
+          <summary>Paste a clipper key instead</summary>
+          <form id="key-form" class="fold-body" novalidate>
+            <label class="field"><span>Clipper key</span><input id="key" type="password" placeholder="papyra_c_…" autocomplete="off" spellcheck="false" /></label>
+            <button type="submit" class="quiet">Use this key</button>
+          </form>
+        </details>
+      </section>
+
+      <section class="card center" id="pairing" hidden>
+        <h2>Allow it in Papyra</h2>
+        <p>A Papyra tab has opened. Check that it shows this code, then allow it.</p>
+        <p class="code" id="code"></p>
+        <p class="waiting"><span class="spinner" aria-hidden="true"></span> Waiting for you…</p>
+        <div class="actions">
+          <button type="button" class="quiet" id="reopen">Open the Papyra tab again</button>
+          <button type="button" class="quiet" id="cancel">Cancel</button>
+        </div>
+      </section>
+
+      <section class="card" id="connected" hidden>
+        <div class="center">
+          <svg class="tick" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="24" /><path d="M15 27l7.5 7.5L38 19" /></svg>
+          <h2 id="ready-title">You’re ready</h2>
+          <p><strong id="server-name"></strong></p>
+        </div>
+        <ul class="checks">
+          <li id="check-reach" data-state="busy">Server answers</li>
+          <li id="check-key" data-state="busy">Clipper key works</li>
+          <li data-state="ok">It can only add notes, never read or delete them</li>
+        </ul>
+        <div class="ways">
+          <div><strong>Click the icon</strong><span>on any page</span></div>
+          <div><strong><kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>S</kbd></strong><span>from the keyboard</span></div>
+          <div><strong>Right-click</strong><span>a selection to quote it</span></div>
+        </div>
+        <div class="actions">
+          <button type="button" class="quiet" id="test">Test again</button>
+          <button type="button" class="quiet" id="disconnect">Disconnect</button>
+        </div>
+      </section>
+
+      <p class="status" id="status" role="status"></p>
+    </main>
+    <script src="options.js"></script>
+  </body>
+</html>

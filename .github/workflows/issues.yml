@@ -97,3 +97,29 @@ jobs:
               });
             }
             await say(`Released, thanks @${user}. It's open for someone else now.`);
+
+  answered:
+    name: Info received
+    if: >-
+      github.event_name == 'issue_comment' &&
+      !github.event.issue.pull_request &&
+      github.event.comment.user.login == github.event.issue.user.login &&
+      contains(github.event.issue.labels.*.name, 'needs info')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { issue } = context.payload;
+            const labels = issue.labels.map((l) => l.name);
+            for (const name of ['needs info', 'stale']) {
+              if (!labels.includes(name)) continue;
+              await github.rest.issues.removeLabel({
+                ...context.repo, issue_number: issue.number, name,
+              });
+            }
+            if (issue.state === 'closed' && issue.state_reason === 'not_planned') {
+              await github.rest.issues.update({
+                ...context.repo, issue_number: issue.number, state: 'open',
+              });
+            }

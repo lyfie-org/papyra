@@ -336,7 +336,7 @@ public sealed class JournalExtrasTests
             string.Join(Environment.NewLine, "```", "code here", "```"));
         await PutDay(app.Client, app.Day(1), new { body, mood = 4 });
         await PutDay(app.Client, app.Day(40), new { body = "closed day", secure = true });
-        await PutDay(app.Client, app.Day(70), new { mood = 2 });
+        await PutDay(app.Client, app.Day(80), new { mood = 2 });
 
         var res = await app.Client.GetAsync($"/api/export/journal?format=pdf&ticket={await TicketAsync(app)}");
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);

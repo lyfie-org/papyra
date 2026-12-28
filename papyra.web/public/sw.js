@@ -127,6 +127,13 @@ self.addEventListener('fetch', (event) => {
     // Opening an attachment, an export or any other API URL in a tab is not
     // the app: leave it to the browser, and never let it near the shell cache.
     if (localPath(url).startsWith('/api/')) return;
+    if (localPath(url) === '/share') {
+      event.respondWith(
+        fetch(`${BASE}/`, { cache: 'no-store' })
+          .catch(() => caches.open(SHELL_CACHE).then((cache) => cache.match(`${BASE}/`))),
+      );
+      return;
+    }
     event.respondWith(
       // `no-store` so the shell is always revalidated against the server: a
       // deploy has to reach an open tab, and an HTTP-cached index.html would

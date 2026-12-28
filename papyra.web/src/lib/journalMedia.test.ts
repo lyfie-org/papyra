@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dayImages, newRefs, stripThumb } from './journalMedia';
+import { dayImages, stripThumb } from './journalMedia';
 
 describe('dayImages', () => {
   it('lists the pictures a day shows, once each, in order', () => {
@@ -14,13 +14,6 @@ describe('dayImages', () => {
 
   it('knows a phone’s formats', () => {
     expect(dayImages('![[a.heic]] ![[b.avif]] ![[c.webp]] ![[d.svg]]')).toEqual(['a.heic', 'b.avif', 'c.webp']);
-  });
-});
-
-describe('newRefs', () => {
-  it('finds the file an upload just became, whatever case the server kept', () => {
-    expect(newRefs(['Beach.jpg'], '![[beach.jpg]] ![[voice-2026-10-24-0905.wav]]')).toEqual(['voice-2026-10-24-0905.wav']);
-    expect(newRefs([], '')).toEqual([]);
   });
 });
 

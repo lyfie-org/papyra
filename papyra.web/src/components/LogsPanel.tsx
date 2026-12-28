@@ -72,7 +72,7 @@ export default function LogsPanel() {
 
   return (
     <div className="settings__panel">
-      <h2 id="log-retention" className="settings__subhead">Logs</h2>
+      <h2 id="log-retention" className="settings__subhead settings__subhead--hidden">Logs</h2>
       <p className="settings__hint">Errors and activity, with personal details removed.</p>
       <label className="settings__field settings__field--inline">Keep logs for
         <select

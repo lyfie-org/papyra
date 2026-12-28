@@ -13,6 +13,7 @@ export interface JournalSlashDeps {
   pickTodo: () => void;
   /** Start a voice note; `upload` puts the finished file in the page. Omitted where the browser can't record. */
   recordVoice?: (upload: (file: File) => Promise<void>) => void;
+  dictate?: () => void;
 }
 
 /**
@@ -20,17 +21,25 @@ export interface JournalSlashDeps {
  * media, Insert date): the things a day is made of. Each writes through the slash
  * context the way the built-ins do, so the day stays plain markdown.
  */
-export function createJournalSlashCommands({ day, setMood, pickTodo, recordVoice }: JournalSlashDeps): ExtensiveSlashCommand[] {
+export function createJournalSlashCommands({ day, setMood, pickTodo, recordVoice, dictate }: JournalSlashDeps): ExtensiveSlashCommand[] {
   const voice: ExtensiveSlashCommand[] = recordVoice ? [{
     id: 'journal.voice',
     label: 'Voice note',
     description: 'Record a few words, right here',
     category: 'Journal',
-    keywords: ['voice', 'record', 'audio', 'microphone', 'speak', 'dictate'],
+    keywords: ['voice', 'record', 'audio', 'microphone'],
     action: ({ runCommand, hasCommand }) => {
       if (!runCommand || !hasCommand?.('uploadAndEmbedFile')) return;
       recordVoice(async (file) => { await runCommand('uploadAndEmbedFile', file); });
     },
+  }] : [];
+  const speak: ExtensiveSlashCommand[] = dictate ? [{
+    id: 'journal.dictate',
+    label: 'Speak to type',
+    description: 'Talk, and your words are typed in',
+    category: 'Journal',
+    keywords: ['speak', 'dictate', 'microphone', 'type'],
+    action: () => { dictate(); },
   }] : [];
   return [
     {
@@ -80,6 +89,7 @@ export function createJournalSlashCommands({ day, setMood, pickTodo, recordVoice
       },
     },
     ...voice,
+    ...speak,
     ...MOODS.map(({ value, label }): ExtensiveSlashCommand => ({
       id: `journal.mood-${value}`,
       label: `Mood: ${label}`,

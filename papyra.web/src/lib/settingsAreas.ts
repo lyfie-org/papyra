@@ -9,8 +9,8 @@
  * redirect. Which tabs belong where is decided here and nowhere else.
  */
 
-export const YOUR_TABS = ['profile', 'appearance', 'journal', 'notifications', 'security', 'data', 'keys', 'sync', 'about'] as const;
-export const SERVER_TABS = ['users', 'sso', 'email', 'channels', 'instance', 'ai', 'jobs', 'logs'] as const;
+export const YOUR_TABS = ['profile', 'appearance', 'journal', 'notifications', 'security', 'data', 'keys', 'clipper', 'sync', 'about'] as const;
+export const SERVER_TABS = ['users', 'sso', 'email', 'channels', 'voice', 'instance', 'ai', 'jobs', 'logs'] as const;
 
 export type YourTab = (typeof YOUR_TABS)[number];
 export type ServerTab = (typeof SERVER_TABS)[number];

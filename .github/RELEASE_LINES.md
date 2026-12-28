@@ -8,6 +8,7 @@ Papyra has two lines, for both the Docker image and the website.
 | Image workflow | `release.yml` (by hand) | `docker-dev.yml` (by hand) |
 | Website | https://papyra.app | https://dev.papyra.app (noindex) |
 | Site workflow | `site.yml`: push to main, daily, or by hand | `site.yml`: push to `development` (when site or web files change), or by hand |
+| Web clipper | Zips on the GitHub Release, attached by `release.yml` | `clipper-dev.yml` (by hand): zips as a run artifact |
 
 The dev line never writes `latest` or a version tag, and never commits or tags
 in git. Running it has no effect on the next release.
@@ -30,6 +31,53 @@ in git. Running it has no effect on the next release.
    ```
 
    Leave `PAPYRA_TAG` unset to go back to `latest`.
+
+## Try a clipper build
+
+The browser extension has no store listing yet, so a build is a zip you load by hand.
+
+1. **Actions → Clipper Dev Build → Run workflow**, branch `development`. It type-checks, lints and
+   tests the extension, builds it, and keeps the zips as a run artifact for 14 days. Nothing is
+   published, tagged or committed. The button appears only once `clipper-dev.yml` is on `main`, because
+   GitHub offers manual workflows from the default branch.
+2. Open the run, download the artifact `papyra-clipper-dev-<label>`, and unzip it.
+3. Chrome, Edge, Brave: unzip `…-chrome.zip` into a folder you keep, open `chrome://extensions`, turn on
+   **Developer mode** and choose **Load unpacked**. To update, put the new files in the same folder and
+   press the reload arrow on the extension's card.
+   Firefox: `about:debugging` → This Firefox → **Load Temporary Add-on** and pick `…-firefox.zip`
+   (gone after a restart).
+4. Connect it to a server running the dev image (`PAPYRA_TAG=dev`), or to any Papyra.
+
+To try a build from this working tree without GitHub: `pnpm --filter papyra-clipper run zip` and load
+`papyra.clipper/dist/chrome` as above (Firefox: `dist/firefox`).
+
+The build names itself exactly, as the other builds do:
+
+| Build | Chrome, Edge, Brave list it as | Firefox lists it as |
+|---|---|---|
+| Release | `1.3.0` | `1.3.0` |
+| Clipper Dev Build | `1.2.1.57` (the last release plus the run number), named `1.2.1-dev.abc1234` | `1.2.1.57` |
+
+`PAPYRA_CLIPPER_BUILD` (a whole number up to 65535) and `PAPYRA_CLIPPER_LABEL` set those two for a
+local build; leave them unset for a release.
+
+## Ship the clipper
+
+Releasing Papyra ships the clipper: **Prod Release** bumps `VERSION`, builds the extension from it and
+attaches `papyra-clipper-vX.Y.Z-chrome.zip`, `-firefox.zip` and `-source.zip` to the GitHub Release. The
+extension's version always equals Papyra's.
+
+Store listings are submitted by hand, from those zips:
+
+- **Chrome Web Store** (also what Brave users install from): upload the `-chrome.zip`. One-time $5
+  registration.
+- **Edge Add-ons**: upload the same `-chrome.zip`. Free.
+- **Firefox (addons.mozilla.org)**: upload the `-firefox.zip` and, because the code is bundled, the
+  `-source.zip`. Free. Choose *On this site* for a public listing or *On your own* for a signed file to
+  attach to the release.
+
+A store release that needs a code change needs a new version number, so it goes out with the next Papyra
+release.
 
 ## What version the app shows
 

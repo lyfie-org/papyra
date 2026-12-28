@@ -103,6 +103,35 @@ const FLOWS = [
     await page.goto(`${ORIGIN}/demo/todo`);
     await page.waitForLoadState('networkidle');
   } },
+  { name: 'save something shared', run: async (page) => {
+    await page.goto(`${ORIGIN}/demo/share?url=https%3A%2F%2Fexample.com%2Fstory&title=A%20story&text=%22Rain%20is%20likely.%22`);
+    await page.getByRole('button', { name: 'Save' }).waitFor();
+  } },
+  { name: 'settings / web clipper', run: async (page) => {
+    await page.goto(`${ORIGIN}/demo/settings?tab=clipper`);
+    await page.getByRole('button', { name: 'Save one' }).click();
+    await page.getByRole('status').getByRole('link', { name: 'Open it' }).waitFor();
+  } },
+  { name: 'connect the web clipper', run: async (page) => {
+    await page.goto(`${ORIGIN}/demo/connect-clipper?challenge=${'abc123'.padEnd(64, '0')}&name=Clipper`);
+    await page.getByRole('button', { name: 'Allow' }).waitFor();
+  } },
+  { name: 'to do due lens', run: async (page) => {
+    await page.goto(`${ORIGIN}/demo/todo?view=due`);
+    await page.locator('.due-lens__row').first().waitFor();
+  } },
+  { name: 'to do due date picker', run: async (page) => {
+    await page.goto(`${ORIGIN}/demo/todo?view=due`);
+    await page.locator('.due-lens__row').first().waitFor();
+    await page.locator('.due-chip').first().click();
+    await page.getByRole('dialog').waitFor();
+  } },
+  { name: 'to do due date picker, text not understood', run: async (page) => {
+    await page.goto(`${ORIGIN}/demo/todo?view=due`);
+    await page.locator('.due-lens__row').first().waitFor();
+    await page.locator('.due-chip').first().click();
+    await page.getByLabel('Date or time').fill('banana');
+  } },
   // Pinned and Others fold away: the headings are buttons, one of them pressed.
   { name: 'notes grid with a section folded', run: async (page) => {
     await page.goto(`${ORIGIN}/demo/`);
