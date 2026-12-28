@@ -23,8 +23,6 @@ export default defineConfig({
         // HTML pages only: the 404, and the plain-text twins (/llms.txt,
         // /docs/*.md) which are linked from the pages themselves.
         filter: (page) => !/\/404\/?$|\.(txt|md)\/?$/.test(page),
-        // Every build is a fresh look at the docs and the release notes.
-        serialize: (item) => ({ ...item, lastmod: new Date().toISOString() }),
       }),
   ],
   markdown: {
