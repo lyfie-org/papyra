@@ -10,6 +10,12 @@
 // plans flagged `home`, with a button that leads here.
 
 import type { IconName } from '../lib/icons';
+import { readChangelog } from '../lib/changelog.mjs';
+
+const { releases: logged } = readChangelog();
+
+/** The Release workflow writes the real date into CHANGELOG.md; until then, `fallback`. */
+const released = (version: string, fallback: string) => logged.find((r) => r.version === version)?.date ?? fallback;
 
 export interface Release {
   /** ISO date the release went out. */
@@ -29,13 +35,28 @@ export interface Release {
 /** Newest first. */
 export const RELEASES: Release[] = [
   {
+    date: released('1.3.0', '2026-12-27'),
+    version: '1.3.0',
+    icon: 'list-check',
+    title: 'Due dates, a web clipper and voice',
+    text: 'Date a to-do and be reminded, save pages from your browser, add notes by messaging your own bot, and speak instead of typing.',
+    also: [
+      'Due dates, reminders and a Due view across all your lists',
+      'Web clipper for Chrome, Edge, Brave and Firefox, and Share to Papyra on Android',
+      'Capture by message through Telegram, Discord or ntfy',
+      'Speak to type and written-out voice notes, on your own server',
+      'Edits made offline are no longer lost',
+      'Security fixes: please update, above all on a shared server',
+    ],
+    current: true,
+  },
+  {
     date: '2026-12-08',
     version: '1.2.1',
     icon: 'globe',
     title: 'Serve Papyra under a path',
     text: 'Run Papyra at example.com/papyra/ behind a reverse proxy with one setting. Links, sign-in and the offline app all follow the path.',
     also: ['Release images are scanned for known vulnerabilities before they ship', 'Dependencies updated for 13 security advisories'],
-    current: true,
   },
   {
     date: '2026-11-12',
@@ -120,36 +141,12 @@ export interface Plan {
  */
 export const PLANS: Plan[] = [
   {
-    icon: 'list-check',
-    title: 'To-do due dates and reminders',
-    text: 'Give a to-do a date, see what is due, and be reminded by email or any connected place. The date is plain text on the line, so any editor can read it.',
-    when: 'Spring 2027',
-    next: true,
-    home: true,
-  },
-  {
-    icon: 'download',
-    title: 'Web clipper',
-    text: 'Save a page, a selection or a bookmark from your browser in two clicks, as a clean Markdown note, including pages behind a login.',
-    when: 'Spring 2027',
-  },
-  {
-    icon: 'message',
-    title: 'Capture by message',
-    text: 'Message your own Telegram, Discord or ntfy bot to add a note, a link or a to-do. No app to install and no public address needed.',
-    when: 'Spring 2027',
-  },
-  {
-    icon: 'sparkles',
-    title: 'Voice to text',
-    text: 'Turn a recording into text on your own server with a local model, or through an endpoint you choose.',
-    when: 'Spring 2027',
-  },
-  {
     icon: 'pen',
     title: 'Proofreading as you write',
     text: 'Wavy underlines for spelling and grammar with one-click fixes. It runs in your browser and never changes your text until you accept.',
     when: 'Spring 2027',
+    next: true,
+    home: true,
   },
   {
     icon: 'code',

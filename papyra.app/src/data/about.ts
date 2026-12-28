@@ -37,7 +37,11 @@ export const FEATURES = [
   'Sharing, @mentions, comments and notifications',
   'Locked notes, encrypted at rest, opened with a vault PIN or biometrics',
   'Passkey sign-in, authenticator-app two-factor, and single sign-on (OIDC)',
-  'Email alerts through your own SMTP server',
+  'Email alerts through your own SMTP server, and notices through ntfy, Discord or Telegram',
+  'Due dates on to-dos, with reminders and a view of what is due',
+  'A web clipper for Chrome, Edge, Brave and Firefox, and Share to Papyra on Android',
+  'Capture notes and to-dos by messaging your own Telegram, Discord or ntfy bot',
+  'Speak to type and written-out voice notes, transcribed on your own server',
   'Works offline as an installable web app; edits sync when you reconnect',
   'Pictures, PDFs and video in notes, previewed inline',
   'A journal: one page a day with moods, a streak, a calendar, voice notes and lockable days, stored as plain files like everything else',
@@ -56,7 +60,7 @@ export const FAQ: { q: string; a: string }[] = [
   },
   {
     q: 'Is Papyra really private?',
-    a: 'Yes. Papyra has no tracking, analytics or crash reports, and its interface makes no third-party requests, and even its fonts come from your server. Without anyone setting anything up, the server makes one request of its own: once a day it looks at GitHub for a newer version, and sends nothing about you or your server. Nothing is sent to the maker, and nobody counts installs. It is optional: set PAPYRA_UPDATE_CHECK_ENABLED=false and it never calls out (details at papyra.app/docs/update-check). Your notes only leave your server if you share one or set up a Git backup. Email alerts and the optional ntfy, Discord and Telegram notifications send only a short notice to the place you chose, never note text (papyra.app/docs/notifications lists everything that leaves your server). Locked notes are encrypted on disk.',
+    a: 'Yes. Papyra has no tracking, analytics or crash reports, and its interface makes no third-party requests, and even its fonts come from your server. Without anyone setting anything up, the server makes one request of its own: once a day it looks at GitHub for a newer version, and sends nothing about you or your server. Nothing is sent to the maker, and nobody counts installs. It is optional: set PAPYRA_UPDATE_CHECK_ENABLED=false and it never calls out (details at papyra.app/docs/update-check). Your notes only leave your server if you share one or set up a Git backup. Voice to text runs on your own server. Email alerts and the optional ntfy, Discord and Telegram notifications send only a short notice to the place you chose, never note text (papyra.app/docs/notifications lists everything that leaves your server). Locked notes are encrypted on disk.',
   },
   {
     q: 'Is Papyra free?',
@@ -65,6 +69,10 @@ export const FAQ: { q: string; a: string }[] = [
   {
     q: 'Can I move my notes from Google Keep or Obsidian?',
     a: 'Yes. Import a Google Keep Takeout archive (checklists, labels, colours and pins come with it) or upload an Obsidian vault with its links and attachments. A Day One journal comes in as days of the journal. You can also drag any Markdown file into the app.',
+  },
+  {
+    q: 'Can I save web pages and messages into Papyra?',
+    a: 'Yes. A browser extension for Chrome, Edge, Brave and Firefox saves an article, a chat, a thread, a document or a selection as a Markdown note (papyra.app/docs/clipper). On Android you can Share to Papyra, and you can add notes and to-dos by messaging your own Telegram, Discord or ntfy bot (papyra.app/docs/capture-bot).',
   },
   {
     q: 'What do I need to run it?',

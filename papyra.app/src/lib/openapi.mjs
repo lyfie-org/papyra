@@ -26,19 +26,32 @@ const BY_PREFIX = [
   ['/api/shared', 'Sharing'],
   ['/api/import', 'Import & export'],
   ['/api/export', 'Import & export'],
+  ['/api/shares', 'Sharing'],
+  ['/api/link-preview', 'Media'],
+  ['/api/embed', 'Media'],
 ];
+
+const RENAMED = { MediaEndpoints: 'Media' };
 
 /** Order groups the way someone learning the API should meet them. */
 const GROUP_ORDER = [
   'Auth',
   'Notes',
+  'To Do',
+  'Journal',
   'Search',
   'AI',
   'Categories',
   'Collections',
   'Sharing',
+  'Comments',
+  'Vault',
   'Inbox',
+  'Clip',
+  'Capture',
+  'Notifications',
   'Media',
+  'Transcription',
   'Import & export',
   'Backups',
   'Git',
@@ -46,15 +59,17 @@ const GROUP_ORDER = [
   'Settings',
   'Conflicts',
   'API Keys',
+  'Account',
   'Directory',
   'WebAuthn',
+  'Collaboration',
   'Admin',
   'System',
 ];
 
 const tagFor = (path, tags) => {
   const named = (tags ?? []).find((t) => t !== FALLBACK_TAG);
-  if (named) return named;
+  if (named) return RENAMED[named] ?? named;
   const match = BY_PREFIX.find(([prefix]) => path.startsWith(prefix));
   return match ? match[1] : 'Other';
 };
