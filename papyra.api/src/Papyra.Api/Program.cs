@@ -3765,6 +3765,7 @@ notes.MapPut("/{id}", async (
     ICollabEngine collab,
     NoteWriteLocks writeLocks,
     LockedNoteSealer sealer,
+    IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions> json,
     CancellationToken ct) =>
 {
     // A new note's file starts under its id until it has a title (then it is
@@ -3773,6 +3774,10 @@ notes.MapPut("/{id}", async (
     // could never address again — reject it up front instead.
     if (!PathGuard.IsValidNoteId(id))
         return Results.BadRequest(new { error = "Invalid note id." });
+
+    var from = body.Base;
+    if (from is { Body: null })
+        return Results.BadRequest(new { error = "The base needs the text the edit started from.", code = "base_invalid" });
 
     var uid = Uid(user);
     // Capture the prior revision (if any) so we can diff for webhook events below.
@@ -3794,7 +3799,7 @@ notes.MapPut("/{id}", async (
     // into the list, search and snapshots, so it needs the vault open right now:
     // a stolen session alone must not be able to take the lock off.
     var wasSecure = prior?.Secure ?? false;
-    var wantsSecure = body.Secure ?? wasSecure;
+    var wantsSecure = (from is not null && wasSecure) || (body.Secure ?? wasSecure);
     if (wantsSecure && !wasSecure)
     {
         var owner = await http.RequestServices.GetRequiredService<AppDbContext>().Users.FindAsync([int.Parse(uid)], ct);
@@ -3824,13 +3829,13 @@ notes.MapPut("/{id}", async (
         // never saw — and writing that through erased the note. Only that exact
         // shape is caught: the open editor's autosave carries no unlock token
         // either, so any non-empty body must still land as written.
-        Body = NoteWriteGuards.KeepsLockedBody(wasSecure, wantsSecure, body.Body, UnlockedNow(http, uid), prior is not null)
+        Body = from is null && NoteWriteGuards.KeepsLockedBody(wasSecure, wantsSecure, body.Body, UnlockedNow(http, uid), prior is not null)
             ? prior!.Body
             : body.Body ?? string.Empty,
         Kind = string.Equals(body.Kind, "todo", StringComparison.OrdinalIgnoreCase) ? "todo" : "note",
         // Omitted `secure` keeps whatever the note already had — a client that
         // doesn't know about the flag must never silently unlock a secure note.
-        Secure = body.Secure ?? prior?.Secure ?? false,
+        Secure = wantsSecure,
         // Trash state belongs to /trash and /untrash, never to a content save. A
         // save used to rebuild the note without it, so an editor's last autosave
         // landing just after "Delete" (or an offline save replayed later) quietly
@@ -3862,8 +3867,52 @@ notes.MapPut("/{id}", async (
     // room, so nobody's typing is lost and the agent shows in its presence.
     // The room saves the body itself; this write then keeps it, like a live
     // editor's metadata save. (Outside the write lock: the room's save takes it.)
-    var baseHash = LiveAgentEdits.IfMatch(http.Request);
+    var baseHash = from is null ? LiveAgentEdits.IfMatch(http.Request) : null;
     var mergedLive = false;
+    var detailsOnly = http.Request.Headers.ContainsKey(CollabEndpoints.CollabClientHeader);
+    var incoming = note.Body;
+    var incomingTitle = note.Title;
+    var liveOutcome = SaveOutcome.Saved;
+    Note? beforeLive = null;
+    if (from is not null && prior is not null && !closedRoom && !detailsOnly && incoming != from.Body
+        && await collab.IsRoomActiveAsync(uid, id, ct))
+    {
+        await collab.FlushAsync(uid, id, ct);
+        beforeLive = state.PathFor(uid, id) is { } openPath ? await storage.ReadAsync(openPath, ct) : null;
+        var agent = await LiveAgentEdits.AgentAsync(user, http.RequestServices.GetRequiredService<AppDbContext>(), ct);
+        var knownText = beforeLive?.Body ?? from.Body!;
+        var (roomEdit, keptBoth) = NoteMerge.Merge(from.Body!, knownText, incoming);
+        var settled = mergedLive = roomEdit == knownText;
+        for (var attempt = 0; attempt < 3 && !settled; attempt++)
+        {
+            var outcome = await collab.AgentEditAsync(uid, id, CollabHash.Of(knownText), roomEdit, agent, ct);
+            switch (outcome?.Kind)
+            {
+                case AgentEditOutcome.Applied:
+                    settled = mergedLive = true;
+                    liveOutcome = keptBoth || outcome.Conflicted ? SaveOutcome.KeptBoth
+                        : outcome.Body != incoming ? SaveOutcome.Merged
+                        : SaveOutcome.Saved;
+                    break;
+                case AgentEditOutcome.Stale:
+                    knownText = outcome.Body ?? string.Empty;
+                    var rebased = NoteMerge.Merge(from.Body!, knownText, incoming);
+                    (roomEdit, keptBoth) = (rebased.Text, rebased.Conflicted);
+                    settled = mergedLive = roomEdit == knownText;
+                    break;
+                case AgentEditOutcome.Gone:
+                case AgentEditOutcome.NotLive:
+                    settled = true;
+                    break;
+                default:
+                    attempt = 3;
+                    break;
+            }
+        }
+        if (!settled)
+            return Results.Json(new { error = "Live editing is unavailable right now.", code = "collab_unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
     if (baseHash is not null && prior is not null && !closedRoom && note.Body != prior.Body
         && await collab.IsRoomActiveAsync(uid, id, ct))
     {
@@ -3892,19 +3941,43 @@ notes.MapPut("/{id}", async (
     // From here to the write, nothing else may write this note — a live room
     // saves its body in the background (see NoteWriteLocks).
     using var writeLock = await writeLocks.AcquireAsync(uid, id, ct);
+    var seenBody = prior?.Body;
+    if (state.PathFor(uid, id) is { } pathNow)
+    {
+        priorPath = path = pathNow;
+        if (state.TryGet(uid, pathNow, out var priorNow) && priorNow is not null) prior = priorNow;
+        if (prior is { Secure: true } && !wasSecure) note.Secure = true;
+    }
+    else if (from is not null)
+    {
+        prior = null;
+    }
+
+    var saveOutcome = prior is null ? SaveOutcome.Restored : SaveOutcome.Saved;
+    Note? replaced = null;
     if (prior is not null && File.Exists(path))
     {
         var onDisk = await storage.ReadAsync(path, ct);
+        if (from is not null && onDisk is not null)
+        {
+            var merge = BaseMerge.Apply(note, from, onDisk, keepBody: detailsOnly || mergedLive);
+            saveOutcome = mergedLive && liveOutcome != SaveOutcome.Saved ? liveOutcome : merge.Outcome;
+            if (await CollabEndpoints.BodyWriteGuardAsync(collab, uid, id, onDisk.Body, note.Body, ct) is { } roomOpened)
+                return roomOpened;
+            if (!merge.Changed && saveOutcome == SaveOutcome.Saved) return Done(onDisk);
+            prior = onDisk;
+            replaced = beforeLive ?? onDisk;
+        }
         // A live editor's metadata save (header) or any save that didn't touch
         // the body keeps the body as it is on disk right now — the freshest
         // copy, possibly just saved by the room — never a stale one.
-        if (onDisk is not null && (http.Request.Headers.ContainsKey(CollabEndpoints.CollabClientHeader)
-                                   || note.Body == prior.Body
+        else if (onDisk is not null && (detailsOnly
+                                   || note.Body == seenBody
                                    || closedRoom
                                    || mergedLive))
             note.Body = onDisk.Body;
         else if (baseHash is not null && onDisk is not null && CollabHash.Of(onDisk.Body) != baseHash)
-            return LiveAgentEdits.Stale(onDisk.Body);
+            return onDisk.Secure && !UnlockedNow(http, uid) ? LiveAgentEdits.StaleLocked() : LiveAgentEdits.Stale(onDisk.Body);
         else if (await CollabEndpoints.BodyWriteGuardAsync(collab, uid, id, onDisk?.Body, note.Body, ct) is { } busy)
             return busy;
     }
@@ -3915,9 +3988,33 @@ notes.MapPut("/{id}", async (
     // holds it once this write lands.
     var snapRoot = PapyraPaths.UserSnapshotsDir(config, env.ContentRootPath, uid);
     var noteSnapDir = PathGuard.ResolveAndVerify(snapRoot, id, loggerFactory.CreateLogger("PathGuard"));
+    var writer = user.FindFirstValue(LiveAgentEdits.KeyIdClaim) is { } keyId ? $"key:{keyId}" : user.FindFirstValue(Sessions.ClaimType) ?? string.Empty;
     var forceSnapshot = string.Equals(http.Request.Headers[SnapshotService.ForceHeader], "force", StringComparison.OrdinalIgnoreCase)
-                        || snapshots.IsForeign(noteSnapDir, path);
-    await snapshots.CaptureAsync(noteSnapDir, path, ct, force: forceSnapshot);
+                        || snapshots.IsForeign(noteSnapDir, path)
+                        || saveOutcome is SaveOutcome.Merged or SaveOutcome.KeptBoth
+                        || (from is null && snapshots.SavedByAnother(noteSnapDir, writer));
+    if (saveOutcome == SaveOutcome.KeptBoth && replaced is not null)
+    {
+        foreach (var (title, text, kind) in new[]
+                 {
+                     (replaced.Title, replaced.Body, SnapshotService.BeforeMerge),
+                     (incomingTitle, incoming, SnapshotService.Offline),
+                 })
+        {
+            var version = await snapshots.ArchiveAsync(noteSnapDir, new Note
+            {
+                Id = id, Title = title, Body = text, Tags = replaced.Tags, Color = replaced.Color, Pinned = replaced.Pinned,
+                Archived = replaced.Archived, Kind = replaced.Kind, Secure = note.Secure, ExtraFrontmatter = replaced.ExtraFrontmatter,
+            }, ct);
+            snapshots.SetLabel(noteSnapDir, version, kind, int.Parse(uid));
+        }
+    }
+    else
+    {
+        await snapshots.CaptureAsync(noteSnapDir, path, ct, force: forceSnapshot);
+    }
+
+    desiredName = NoteFileNamer.DesiredBaseName(note);
 
     if (priorPath is not null)
         path = NoteFileNamer.Move(uid, path, NoteFileNamer.TargetPath(path, desiredName, id),
@@ -3925,7 +4022,7 @@ notes.MapPut("/{id}", async (
 
     writeRing.Mark(path); // log self-write before touching disk (loop prevention)
     await storage.WriteAsync(path, note, ct);
-    snapshots.RememberSaved(noteSnapDir, path);
+    snapshots.RememberSaved(noteSnapDir, path, writer);
     state.Upsert(uid, path, note);
     search.IndexNote(uid, note); // watcher skips our own write echo, so index here
 
@@ -3961,9 +4058,17 @@ notes.MapPut("/{id}", async (
     if (prior is not null && !note.Secure)
         http.RequestServices.GetRequiredService<RenamePropagationService>().TitleChanged(uid, id, prior.Title, note.Title);
 
-    if (!note.Secure) http.Response.Headers.ETag = LiveAgentEdits.ETag(note.Body);
-    return Results.Ok(note);
-});
+    return Done(note);
+
+    IResult Done(Note saved)
+    {
+        if (!saved.Secure) http.Response.Headers.ETag = LiveAgentEdits.ETag(saved.Body);
+        var shown = saved.Secure && saved.Body != (body.Body ?? string.Empty) && !UnlockedNow(http, uid) ? RedactSecure(saved) : saved;
+        return from is null ? Results.Ok(shown) : Results.Ok(BaseMerge.Answer(shown, saveOutcome, json.Value.SerializerOptions));
+    }
+})
+    .WithSummary("Save a note")
+    .WithDescription("Writes the whole note. Send `base` (the title, tags, color, pinned, archived and body the edit started from) to have it merged with whatever was saved since: the answer then carries `outcome`: saved, merged, kept_both (the same part changed twice, both kept, both versions in History) or restored (the note had been deleted for good). Never send `base` for a locked note.");
 
 // One note, read fresh from disk, with an ETag a later write can send back as
 // If-Match (see LiveAgentEdits). A note open live has what's typed saved first,
@@ -5112,6 +5217,7 @@ notes.MapGet("/{id}/snapshots", async (
         id = v.Id,
         timestamp = v.TimestampUtc,
         editors = editors[v.Id].Where(names.ContainsKey).Select(u => names[u]).ToArray(),
+        label = snapshots.LabelOf(dir, v.Id),
     }));
 });
 
@@ -8360,7 +8466,8 @@ public sealed record NoteWrite(
     string? Body,
     string? Kind = null,
     // Nullable on purpose: omitted means "leave the existing lock state alone".
-    bool? Secure = null);
+    bool? Secure = null,
+    NoteBase? Base = null);
 
 public sealed record LogRetentionWrite(int Hours);
 public sealed record ClientLogReport(string? Message, string? Type, string? Stack, string? ComponentStack, string? Route);

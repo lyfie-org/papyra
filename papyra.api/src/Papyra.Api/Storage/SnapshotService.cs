@@ -26,6 +26,10 @@ public sealed partial class SnapshotService
 {
     public static readonly TimeSpan DefaultMinInterval = TimeSpan.FromMinutes(5);
     public static readonly TimeSpan MaxAge = TimeSpan.FromDays(7);
+    public static readonly TimeSpan LabelledMaxAge = TimeSpan.FromDays(30);
+
+    public const string BeforeMerge = "before-merge";
+    public const string Offline = "offline";
 
     private readonly ILogger<SnapshotService> _logger;
     private readonly MarkdownStorageService _storage;
@@ -37,6 +41,7 @@ public sealed partial class SnapshotService
     // What a plain save last wrote, per note (keyed by snapshot dir, which a
     // rename doesn't move). See IsForeign.
     private readonly ConcurrentDictionary<string, string> _saved = new();
+    private readonly ConcurrentDictionary<string, string> _writers = new();
 
     /// <summary>
     /// A save may set this request header to <c>force</c>: it is replacing a
@@ -138,8 +143,10 @@ public sealed partial class SnapshotService
     // outside — its capture is forced (the collab save path's `externalPrior`).
 
     /// <summary>Record the revision a plain save just wrote to <paramref name="notePath"/>.</summary>
-    public void RememberSaved(string noteSnapshotDir, string notePath)
+    public void RememberSaved(string noteSnapshotDir, string notePath, string? writer = null)
     {
+        if (writer is null) _writers.TryRemove(noteSnapshotDir, out _);
+        else _writers[noteSnapshotDir] = writer;
         if (FingerprintOf(notePath, cache: false) is { } hash) _saved[noteSnapshotDir] = hash;
         else _saved.TryRemove(noteSnapshotDir, out _);
     }
@@ -154,6 +161,40 @@ public sealed partial class SnapshotService
         => !_saved.TryGetValue(noteSnapshotDir, out var saved)
            || FingerprintOf(notePath, cache: false) is not { } now
            || now != saved;
+
+    public bool SavedByAnother(string noteSnapshotDir, string writer) =>
+        _writers.TryGetValue(noteSnapshotDir, out var last) && last != writer;
+
+    private sealed record VersionLabel(string Kind, int Uid);
+
+    public void SetLabel(string noteSnapshotDir, string snapshotId, string kind, int uid)
+    {
+        try
+        {
+            var path = Path.Combine(noteSnapshotDir, $"{snapshotId}.label");
+            if (!File.Exists(path))
+                File.WriteAllText(path, JsonSerializer.Serialize(new VersionLabel(kind, uid), JsonSerializerOptions.Web));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogDebug(ex, "Could not label snapshot {Id}", snapshotId);
+        }
+    }
+
+    public string? LabelOf(string noteSnapshotDir, string snapshotId)
+    {
+        try
+        {
+            var path = Path.Combine(noteSnapshotDir, $"{snapshotId}.label");
+            return File.Exists(path)
+                ? JsonSerializer.Deserialize<VersionLabel>(File.ReadAllText(path), JsonSerializerOptions.Web)?.Kind
+                : null;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException)
+        {
+            return null;
+        }
+    }
 
     // ── Contributors ─────────────────────────────────────────────────────────
     // A version written by a live room also remembers *who* wrote it: a sidecar
@@ -337,15 +378,17 @@ public sealed partial class SnapshotService
     private void Prune(string noteSnapshotDir)
     {
         if (!Directory.Exists(noteSnapshotDir)) return;
-        var cutoff = DateTime.UtcNow - MaxAge;
+        var now = DateTime.UtcNow;
         foreach (var p in Directory.EnumerateFiles(noteSnapshotDir, "*.md"))
         {
             if (!long.TryParse(Path.GetFileNameWithoutExtension(p), out var ticks)) continue;
-            if (new DateTime(ticks, DateTimeKind.Utc) >= cutoff) continue;
+            var age = now - new DateTime(ticks, DateTimeKind.Utc);
+            if (age <= MaxAge || (age <= LabelledMaxAge && File.Exists(Path.ChangeExtension(p, ".label")))) continue;
             try
             {
                 File.Delete(p);
                 File.Delete(Path.ChangeExtension(p, ".by"));
+                File.Delete(Path.ChangeExtension(p, ".label"));
                 _fingerprints.TryRemove(p, out _);
             }
             catch (IOException ex) { _logger.LogDebug(ex, "Could not prune snapshot {Path}", p); }
