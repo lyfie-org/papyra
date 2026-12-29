@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { Note } from '../types/note';
 import { putNote } from '../lib/notesApi';
 
-export type SaveStatus = 'idle' | 'saving' | 'saved' | 'queued' | 'held';
+export type SaveStatus = 'idle' | 'saving' | 'saved' | 'queued' | 'held' | 'refused';
 
 // Draft = the editable surface of a note. Tags/color/pinned ride along unchanged
 // so a body/title save never clobbers frontmatter the editor doesn't touch.
@@ -97,23 +97,23 @@ export function useAutoSave(
         body: draft.body,
       },
       note.updated,
-      { collab: !!isCollab?.(), forceSnapshot: overwriting },
+      { collab: !!isCollab?.(), forceSnapshot: overwriting, locked: !!note.secure },
     );
 
     const priorBody = saved.current.body;
     saved.current = draft;
     setIsDirty(false);
-    setStatus(outcome === 'queued' ? 'queued' : 'saved');
+    setStatus(outcome);
     if (overwriting) {
       held.current = false;
       onOverwrote?.();
     }
-    if (outcome !== 'queued' && !isCollab?.()) onSaved?.(priorBody, draft.body);
+    if (outcome === 'saved' && !isCollab?.()) onSaved?.(priorBody, draft.body);
     // Our own write is logged in the Write-Ring server-side (no broadcast echo),
     // so refresh the grid's snapshot ourselves. A queued write refreshes too —
     // the read path merges the outbox back over the server snapshot.
     queryClient.invalidateQueries({ queryKey: ['notes'] });
-  }, [getDraft, getSaveDraft, onSaved, note.id, note.tags, note.color, note.pinned, note.archived, note.kind, note.updated, queryClient, isCollab, onOverwrote]);
+  }, [getDraft, getSaveDraft, onSaved, note.id, note.tags, note.color, note.pinned, note.archived, note.kind, note.updated, note.secure, queryClient, isCollab, onOverwrote]);
 
   // Mark dirty: reset the debounce window on every keystroke (reset-on-new).
   // While held, nothing is scheduled: the edit waits for the person's choice.

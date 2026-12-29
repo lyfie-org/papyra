@@ -8,6 +8,7 @@ import { $getRoot, CLEAR_HISTORY_COMMAND, type LexicalEditor } from 'lexical';
 import { hasBridgePlaceholder } from '../lib/bridgePlaceholder';
 import type { Note } from '../types/note';
 import { useAutoSave, type Draft } from '../hooks/useAutoSave';
+import { useT } from '../i18n/store';
 import { useTheme } from '../hooks/useTheme';
 import { createPapyraEditorAdapter, OWN_MEDIA } from '../lib/papyraEditorAdapter';
 import { useMediaMetaReady } from '../lib/mediaMeta';
@@ -127,6 +128,7 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
   // always dropping the user on Notes.
   const closeTo = closeTarget(location);
   const queryClient = useQueryClient();
+  const t = useT();
   const editorRef = useRef<PapyraEditorRef | null>(null);
   // The scrolling editor panel — the ghost TOC measures heading offsets against it.
   // The sheet (dialog shell) and its scroll area are separate elements: the
@@ -625,7 +627,7 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
         body: draft.body,
         // `secure` is never sent from here (see toggleSecure); the API reads an
         // absent value as "leave the lock alone".
-      }, note.updated, { collab: collabRef.current, forceSnapshot: overwriting });
+      }, note.updated, { collab: collabRef.current, forceSnapshot: overwriting, locked: !!note.secure });
       reset(draft);
       if (overwriting) setPending(null);
       // A color flip remounts the editor (theme swap, see key/style below); seed the
@@ -643,7 +645,7 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
     });
     fmChain.current = run;
     return run;
-  }, [getDraft, note.id, note.updated, reset, queryClient, isLocked, toast, isDraft, isHeld]);
+  }, [getDraft, note.id, note.updated, note.secure, reset, queryClient, isLocked, toast, isDraft, isHeld]);
 
   // Lock or unlock the note. Not through saveFrontmatter: that path parks a failed
   // write in the offline outbox, and the two refusals here are answers, not
@@ -1159,7 +1161,7 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
           </button>
         )}
         <span className="note-editor__status" role="status">
-          {STATUS_LABEL[status]}
+          {status === 'refused' ? t('unsent.editorStatus') : STATUS_LABEL[status]}
         </span>
         {!isDraft && !history && <EditedStamp updated={note.updated} />}
         {focus ? (

@@ -1,7 +1,6 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { clearSessionData } from '../lib/session';
+import { useSignOut } from '../hooks/useSignOut';
 import './AuthForm.css';
 
 import BusyButton from '../components/BusyButton';
@@ -12,7 +11,6 @@ import BusyButton from '../components/BusyButton';
  */
 export default function DeletionScheduledPage({ username, scheduledUtc }: { username: string; scheduledUtc: string }) {
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -41,15 +39,11 @@ export default function DeletionScheduledPage({ username, scheduledUtc }: { user
     }
   }
 
-  async function signOut() {
-    await fetch('/api/auth/logout', { method: 'POST' });
-    await clearSessionData(queryClient);
-    queryClient.setQueryData(['auth'], { state: 'login', user: null });
-    navigate('/login', { replace: true });
-  }
+  const { signOut, signOutDialog } = useSignOut();
 
   return (
     <main className="auth">
+      {signOutDialog}
       <form className="auth__card" onSubmit={keep}>
         <h1 className="auth__title">Your account is being deleted</h1>
         <p className="auth__tagline">

@@ -1,6 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, matchPath, useLocation, useNavigate } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
 import {
   Menu, StickyNote, ListTodo, BookOpen, Archive, Settings, Trash2, ShieldCheck, LockOpen,
   User, LogOut, Sun, Moon, Layers, Sparkles, CircleQuestionMark, Users,
@@ -14,7 +13,10 @@ import ErrorBoundary from '../components/ErrorBoundary';
 import ErrorPanel from '../components/ErrorPanel';
 import NoteEditorPage from '../pages/NoteEditorPage';
 import { useRealLocation } from '../lib/realLocation';
-import { clearSessionData } from '../lib/session';
+import { useSignOut } from '../hooks/useSignOut';
+import UnsentEdits from '../components/UnsentEdits';
+import UnsentWatch from '../components/UnsentWatch';
+import { useT } from '../i18n/store';
 import { AI_ENABLED } from '../lib/features';
 import { useSignalR } from '../hooks/useSignalR';
 import SpeechDownloadWatch from '../components/SpeechDownloadWatch';
@@ -69,7 +71,6 @@ function usePhoneLayout() {
 export default function WorkspaceLayout() {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const [collapsed, setCollapsed] = useState(false);
   const phone = usePhoneLayout();
   // The drawer is open for the page it was opened on: going anywhere (or the
@@ -98,6 +99,10 @@ export default function WorkspaceLayout() {
   // local-first app actually has to answer — "is my writing safe?" — not just
   // whether a socket happens to be up.
   const sync = useSyncEngine();
+  const t = useT();
+  const { signOut, signOutDialog } = useSignOut();
+  const [unsentOpen, setUnsentOpen] = useState(false);
+  const openUnsent = useCallback(() => setUnsentOpen(true), []);
 
   // The server came back running a newer release than this tab's bundle: show
   // the server's version and offer the reload that actually picks it up.
@@ -113,7 +118,7 @@ export default function WorkspaceLayout() {
   const offline = serverStatus === 'offline' || !sync.online;
   const syncTone = sync.syncing
     ? 'syncing'
-    : sync.pending > 0 ? 'pending' : offline ? 'offline' : 'online';
+    : sync.pending + sync.attention > 0 ? 'pending' : offline ? 'offline' : 'online';
   // The pill has a 220px rail to live in, so it says one short word and leaves
   // the explanation to the tooltip — a long label used to spill past its edge.
   const syncLabel = sync.authRequired && sync.pending > 0
@@ -122,6 +127,7 @@ export default function WorkspaceLayout() {
       ? 'Syncing'
       : sync.pending > 0
         ? `${sync.pending} queued`
+        : sync.attention > 0 ? t('unsent.badge', { count: sync.attention })
         : offline ? 'Offline' : 'Online';
   const syncTitle = sync.authRequired
     ? `Your session expired while ${sync.pending} edit(s) were queued. They are still saved on this device — sign in again and they will upload.`
@@ -152,17 +158,29 @@ export default function WorkspaceLayout() {
 
   async function logout() {
     setMenuOpen(false);
-    await fetch('/api/auth/logout', { method: 'POST' });
-    // Every client-side store the last user touched — query cache, offline
-    // cache, pending writes. See clearSessionData for why each one matters.
-    await clearSessionData(queryClient);
-    queryClient.setQueryData(['auth'], { state: 'login', user: null });
-    navigate('/login', { replace: true });
+    await signOut();
   }
+
+  const build = (
+    <>
+      <span
+        className={`workspace__status-dot workspace__status-dot--${syncTone}`}
+        aria-hidden="true"
+      />
+      <span className="workspace__status-label workspace__nav-label" role="status">
+        {syncLabel}
+      </span>
+      <span className="workspace__build-sep workspace__nav-label" aria-hidden="true" />
+      <span className="workspace__version workspace__nav-label">{versionText}</span>
+    </>
+  );
 
   return (
     <div className={`workspace${collapsed && !phone ? ' workspace--collapsed' : ''}${phone ? ' workspace--phone' : ''}${drawerOpen ? ' workspace--drawer-open' : ''}`}>
       <SpeechDownloadWatch />
+      <UnsentWatch onOpen={openUnsent} />
+      {unsentOpen && <UnsentEdits onClose={() => setUnsentOpen(false)} />}
+      {signOutDialog}
       <header className="workspace__navbar">
         <div className="workspace__brand">
           <button
@@ -306,23 +324,27 @@ export default function WorkspaceLayout() {
 
             {/* Connection + build in one quiet badge; it opens Settings → About. */}
             <footer className="workspace__sidebar-footer">
-              <Link
-                to="/settings?tab=about"
-                className={`workspace__build workspace__build--${syncTone}`}
-                data-tooltip={`${syncTitle}
+              {sync.pending + sync.attention > 0 ? (
+                <button
+                  type="button"
+                  className={`workspace__build workspace__build--${syncTone}`}
+                  data-tooltip={sync.attention > 0 ? t('unsent.badge.tip') : syncTitle}
+                  aria-haspopup="dialog"
+                  onClick={openUnsent}
+                >
+                  {build}
+                </button>
+              ) : (
+                <Link
+                  to="/settings?tab=about"
+                  className={`workspace__build workspace__build--${syncTone}`}
+                  data-tooltip={`${syncTitle}
 Papyra ${versionText}${server.stale ? ' — reload to finish updating' : ''} — about this Papyra`}
-                aria-label={`${syncTitle}. Papyra ${versionText}. About this Papyra.`}
-              >
-                <span
-                  className={`workspace__status-dot workspace__status-dot--${syncTone}`}
-                  aria-hidden="true"
-                />
-                <span className="workspace__status-label workspace__nav-label" role="status">
-                  {syncLabel}
-                </span>
-                <span className="workspace__build-sep workspace__nav-label" aria-hidden="true" />
-                <span className="workspace__version workspace__nav-label">{versionText}</span>
-              </Link>
+                  aria-label={`${syncTitle}. Papyra ${versionText}. About this Papyra.`}
+                >
+                  {build}
+                </Link>
+              )}
               {/* Admins only, and only when a newer release is out: a bar under the version. */}
               <UpdateNotice />
             </footer>

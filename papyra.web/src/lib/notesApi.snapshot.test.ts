@@ -1,21 +1,17 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Note } from '../types/note';
-import type { OutboxEntry } from './outbox';
+import { memoryOutbox, notes as queue } from '../test/memoryOutbox';
+
+vi.mock('./outbox', () => memoryOutbox);
+vi.mock('./queueOwner', () => ({ queueOwner: () => '7' }));
 
 // A write that replaces a revision its editor never adopted asks the API to
 // archive that revision first (`X-Papyra-Snapshot: force`), past the snapshot
 // throttle that would otherwise fold it away for good.
 
-const queue = new Map<string, OutboxEntry>();
 let online = true;
 
-vi.mock('./outbox', () => ({
-  queueWrite: async (e: OutboxEntry) => { queue.set(e.id, e); },
-  pendingWrite: async (id: string) => queue.get(id),
-  pendingWrites: async () => [...queue.values()],
-  removeWrite: async (id: string) => { queue.delete(id); },
-}));
 vi.mock('./syncStatus', () => ({
   refreshPending: async () => queue.size,
   setSync: () => {},
@@ -31,6 +27,7 @@ const payload = {
 let forced: Array<{ url: string; force: boolean }>;
 function stubFetch(notes: Partial<Note>[] = []) {
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (url === '/api/auth/me') return Response.json({ id: 7 });
     if (url === '/api/notes') return new Response(JSON.stringify(notes), { status: 200 });
     forced.push({ url, force: (init?.headers as Record<string, string>)[SNAPSHOT_HEADER] === 'force' });
     return new Response('{}', { status: 200 });

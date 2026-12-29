@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { fetchEntry, saveEntry, JournalError } from '../lib/journalApi';
+import { dropUnsentDay, fetchEntry, saveEntry, JournalError } from '../lib/journalApi';
 import { JOURNAL_KEY } from './useJournal';
 import type { JournalEntry, JournalPatch, Mood } from '../types/journal';
 
@@ -51,6 +51,8 @@ export function useJournalSession(date: string, unlockToken?: string | null) {
   const latest = useRef('');
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chain = useRef<Promise<void>>(Promise.resolve());
+  const lockedRef = useRef(false);
+  useLayoutEffect(() => { lockedRef.current = !!entry?.locked; }, [entry]);
   const held = useRef(false); // a conflict is up: nothing is written until the writer chooses
   const adoptedFor = useRef<string | null>(null);
 
@@ -88,7 +90,7 @@ export function useJournalSession(date: string, unlockToken?: string | null) {
   const send = useCallback(async (patch: JournalPatch, opts?: { force?: boolean }) => {
     setStatus('saving');
     try {
-      const result = await saveEntry(date, patch, { baseHash: etag.current, forceSnapshot: opts?.force, unlockToken });
+      const result = await saveEntry(date, patch, { baseHash: etag.current, forceSnapshot: opts?.force, unlockToken, locked: lockedRef.current });
       if (result.status === 'queued') { setStatus('queued'); return; }
       if (result.status === 'stale') {
         held.current = true;
@@ -150,6 +152,7 @@ export function useJournalSession(date: string, unlockToken?: string | null) {
   /** Another device wrote first: take its text (the draft stays in History as a version of its own). */
   const takeTheirs = useCallback(() => {
     if (!conflict) return;
+    void dropUnsentDay(date);
     etag.current = conflict.etag;
     saved.current = conflict.body;
     latest.current = conflict.body;
@@ -159,7 +162,7 @@ export function useJournalSession(date: string, unlockToken?: string | null) {
     setConflict(null);
     setStatus('idle');
     refreshAround();
-  }, [conflict, refreshAround]);
+  }, [conflict, date, refreshAround]);
 
   /** …or keep what was written here; the server archives the newer text first. */
   const keepMine = useCallback(() => {

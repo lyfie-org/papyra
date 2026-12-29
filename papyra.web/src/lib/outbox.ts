@@ -1,12 +1,6 @@
-// Durable queue of note writes that could not reach the API — the spine of
-// offline editing. Entries survive a reload (and a browser restart) in
-// IndexedDB, so a note edited on a train is still on disk-bound when the
-// connection returns.
-//
-// Keyed by note id: a note only ever needs its LATEST body, so re-queuing the
-// same id replaces the previous entry instead of stacking N revisions to
-// replay. `base` records the server revision the edit started from, which lets
-// the replay notice that someone else changed the note meanwhile.
+import { queueOwner } from './queueOwner';
+import { mergeJournalWrite, mergeNoteWrite } from './outboxMerge';
+import { uuid } from './uuid';
 
 export interface NoteWritePayload {
   title: string;
@@ -20,13 +14,31 @@ export interface NoteWritePayload {
   secure?: boolean;
 }
 
-export interface OutboxEntry {
+/** Why the server would not take a write. It waits here for the person to decide. */
+export interface Refusal {
+  status: number;
+  /** The server's own words, when it gave any. */
+  reason: string | null;
+  at: string;
+}
+
+interface Queued {
+  /** When the edit was queued (ISO), surfaced in the UI. */
+  queuedAt: string;
+  /** Names this exact edit: only the edit that was sent is ever removed. */
+  rev?: string;
+  owner?: string;
+  tab?: string;
+  /** Text of a locked note or day: shown and copied only while the vault is open. */
+  locked?: boolean;
+  refused?: Refusal;
+}
+
+export interface OutboxEntry extends Queued {
   id: string;
   payload: NoteWritePayload;
   /** `updated` of the server revision this edit was based on (ISO), if known. */
   base?: string;
-  /** When the edit was queued (ISO) — surfaced in the UI. */
-  queuedAt: string;
   /**
    * Written from a live (collaborative) editor: only the metadata is the
    * writer's — the body belongs to the room, so the server keeps its own.
@@ -39,123 +51,230 @@ export interface OutboxEntry {
   forceSnapshot?: boolean;
 }
 
-const DB_NAME = 'papyra-outbox';
-// 2 adds the journal's own store; the note store is untouched.
-const DB_VERSION = 2;
-const STORE = 'writes';
-const JOURNAL_STORE = 'journal-writes';
-
-let dbPromise: Promise<IDBDatabase> | null = null;
-
-function open(): Promise<IDBDatabase> {
-  if (dbPromise) return dbPromise;
-  dbPromise = new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, DB_VERSION);
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'id' });
-      if (!db.objectStoreNames.contains(JOURNAL_STORE)) db.createObjectStore(JOURNAL_STORE, { keyPath: 'date' });
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-  return dbPromise;
-}
-
-function tx<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>, store = STORE): Promise<T> {
-  return open().then(
-    (db) =>
-      new Promise<T>((resolve, reject) => {
-        const t = db.transaction(store, mode);
-        const req = run(t.objectStore(store));
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
-      }),
-  );
-}
-
-/** Queue (or replace) the pending write for a note. */
-export async function queueWrite(entry: OutboxEntry): Promise<void> {
-  await tx('readwrite', (s) => s.put(entry) as IDBRequest<IDBValidKey>);
-}
-
-/** Every queued write, oldest first. */
-export async function pendingWrites(): Promise<OutboxEntry[]> {
-  const all = await tx<OutboxEntry[]>('readonly', (s) => s.getAll() as IDBRequest<OutboxEntry[]>);
-  return all.sort((a, b) => a.queuedAt.localeCompare(b.queuedAt));
-}
-
-/** The queued write for one note, if any. */
-export async function pendingWrite(id: string): Promise<OutboxEntry | undefined> {
-  return tx<OutboxEntry | undefined>('readonly', (s) => s.get(id) as IDBRequest<OutboxEntry | undefined>);
-}
-
-export async function removeWrite(id: string): Promise<void> {
-  await tx('readwrite', (s) => s.delete(id) as IDBRequest<undefined>);
-}
-
-export async function countWrites(): Promise<number> {
-  try {
-    const notes = await tx<number>('readonly', (s) => s.count() as IDBRequest<number>);
-    const days = await tx<number>('readonly', (s) => s.count() as IDBRequest<number>, JOURNAL_STORE);
-    return notes + days;
-  } catch {
-    return 0; // IndexedDB unavailable (private mode, disabled) — degrade to online-only
-  }
-}
-
-/**
- * Drop every queued write.
- *
- * Entries are keyed by note id alone, with no owner recorded — which is exactly
- * why this exists. If one person signs out with unsent edits and another signs
- * in on the same browser, the replay would post those edits into the *new*
- * user's vault. Sign-out must therefore discard the queue, even though that
- * means losing edits that never reached the server.
- */
-export async function clearWrites(): Promise<void> {
-  try {
-    await tx('readwrite', (s) => s.clear() as IDBRequest<undefined>);
-    await tx('readwrite', (s) => s.clear() as IDBRequest<undefined>, JOURNAL_STORE);
-  } catch {
-    /* IndexedDB unavailable — nothing was queued to begin with */
-  }
-}
-
-// ── The journal's queue ───────────────────────────────────────────────────────
-// One entry per day, keyed by its date: a day only ever needs its LATEST text,
-// so queuing the same day again replaces the earlier entry. `baseHash` is the
-// hash of the body the edit started from (the ETag the day was read with), so a
-// replay can tell when another device wrote that day meanwhile.
-
-export interface JournalWriteEntry {
+export interface JournalWriteEntry extends Queued {
   date: string;
   /** Absent fields keep what the server has. */
   patch: { body?: string; mood?: number | null; tags?: string[] };
   /** The ETag (body hash) this edit was made against, if the day existed. */
   baseHash?: string;
-  queuedAt: string;
 }
 
-export async function queueJournalWrite(entry: JournalWriteEntry): Promise<void> {
-  // A newer edit to the same day replaces the queued one but keeps its fields:
-  // a mood tapped offline must survive the text typed after it.
-  const prior = await pendingJournalWrite(entry.date).catch(() => undefined);
-  const merged: JournalWriteEntry = prior
-    ? { ...entry, patch: { ...prior.patch, ...entry.patch }, baseHash: prior.baseHash ?? entry.baseHash }
-    : entry;
-  await tx('readwrite', (s) => s.put(merged) as IDBRequest<IDBValidKey>, JOURNAL_STORE);
+export interface WriteCounts { waiting: number; refused: number }
+
+const DB_NAME = 'papyra-unsent';
+const LEGACY_DB = 'papyra-outbox';
+const NOTES = 'notes';
+const DAYS = 'days';
+type StoreName = typeof NOTES | typeof DAYS;
+type Row<T> = T & { key: string; owner: string };
+
+const TAB = uuid();
+const FRESH_MS = 10_000;
+
+let dbPromise: Promise<IDBDatabase> | null = null;
+
+function openDb(name: string, upgrade?: (db: IDBDatabase) => void): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = upgrade ? indexedDB.open(name, 1) : indexedDB.open(name);
+    req.onupgradeneeded = () => upgrade?.(req.result);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
 }
 
-export async function pendingJournalWrites(): Promise<JournalWriteEntry[]> {
-  const all = await tx<JournalWriteEntry[]>('readonly', (s) => s.getAll() as IDBRequest<JournalWriteEntry[]>, JOURNAL_STORE);
-  return all.sort((a, b) => a.queuedAt.localeCompare(b.queuedAt));
+function done(tx: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error);
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+function all<T>(store: IDBObjectStore): Promise<T[]> {
+  return new Promise((resolve, reject) => {
+    const req = store.getAll() as IDBRequest<T[]>;
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function connect(): Promise<IDBDatabase> {
+  dbPromise ??= openDb(DB_NAME, (db) => {
+    for (const name of [NOTES, DAYS]) {
+      if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: 'key' });
+    }
+  }).then((db) => {
+    db.onversionchange = () => { db.close(); dbPromise = null; };
+    return db;
+  }).catch((err: unknown) => { dbPromise = null; throw err; });
+  return dbPromise;
+}
+
+let carriedOver: Promise<void> | null = null;
+
+async function carryOver(owner: string): Promise<void> {
+  const old = await openDb(LEGACY_DB);
+  try {
+    const stores = [['writes', NOTES, 'id'], ['journal-writes', DAYS, 'date']] as const;
+    for (const [from, to, idField] of stores) {
+      if (!old.objectStoreNames.contains(from)) continue;
+      const rows = await all<Record<string, unknown>>(old.transaction(from, 'readonly').objectStore(from));
+      if (rows.length === 0) continue;
+      const db = await connect();
+      const put = db.transaction(to, 'readwrite');
+      for (const row of rows) {
+        const key = `${owner}|${String(row[idField])}`;
+        const store = put.objectStore(to);
+        const have = store.getKey(key);
+        have.onsuccess = () => {
+          if (have.result === undefined) store.put({ ...row, key, owner, rev: uuid() });
+        };
+      }
+      await done(put);
+      const clear = old.transaction(from, 'readwrite');
+      for (const row of rows) clear.objectStore(from).delete(row[idField] as string);
+      await done(clear);
+    }
+  } finally {
+    old.close();
+  }
+}
+
+function requireOwner(): string {
+  const owner = queueOwner();
+  if (!owner) throw new Error('Nobody is signed in.');
+  return owner;
+}
+
+async function ready(owner: string): Promise<IDBDatabase> {
+  carriedOver ??= carryOver(owner).catch(() => { carriedOver = null; });
+  await carriedOver;
+  return connect();
+}
+
+async function change<T extends Queued>(
+  name: StoreName, id: string, next: (now: Row<T> | undefined) => T | null | undefined,
+): Promise<T | undefined> {
+  const owner = requireOwner();
+  const db = await ready(owner);
+  const key = `${owner}|${id}`;
+  const tx = db.transaction(name, 'readwrite');
+  const store = tx.objectStore(name);
+  let result: T | undefined;
+  const req = store.get(key) as IDBRequest<Row<T> | undefined>;
+  req.onsuccess = () => {
+    const now = req.result;
+    const value = next(now);
+    if (value === undefined) { result = now; return; }
+    if (value === null) { store.delete(key); return; }
+    result = value;
+    store.put({ ...value, key, owner });
+  };
+  await done(tx);
+  return result;
+}
+
+async function readAll<T extends Queued>(name: StoreName): Promise<T[]> {
+  const owner = queueOwner();
+  if (!owner) return [];
+  const db = await ready(owner);
+  const rows = await all<Row<T>>(db.transaction(name, 'readonly').objectStore(name));
+  return rows.filter((r) => r.owner === owner).sort((a, b) => a.queuedAt.localeCompare(b.queuedAt));
+}
+
+const refuse = <T extends Queued>(rev: string | undefined, refused: Refusal) =>
+  (now: T | undefined): T | undefined => (now && now.rev === rev ? { ...now, refused } : undefined);
+
+const retry = <T extends Queued>(now: T | undefined): T | undefined =>
+  (now ? { ...now, refused: undefined } : undefined);
+
+/** Queue a note's edit, folding in whatever of it was already waiting. */
+export async function queueWrite(entry: OutboxEntry): Promise<OutboxEntry> {
+  const stored = await change<OutboxEntry>(NOTES, entry.id, (now) => mergeNoteWrite(now, { ...entry, tab: TAB }));
+  return stored ?? entry;
+}
+
+/** This account's queued writes, oldest first. */
+export function pendingWrites(): Promise<OutboxEntry[]> {
+  return readAll<OutboxEntry>(NOTES);
+}
+
+export async function pendingWrite(id: string): Promise<OutboxEntry | undefined> {
+  return (await pendingWrites()).find((e) => e.id === id);
+}
+
+/** The server has `rev`. A newer edit that arrived meanwhile stays, now based on what was just saved. */
+export async function settleWrite(id: string, rev: string | undefined, updated?: string): Promise<void> {
+  await change<OutboxEntry>(NOTES, id, (now) => {
+    if (!now) return undefined;
+    if (now.rev === rev) return null;
+    return updated ? { ...now, base: updated } : undefined;
+  });
+}
+
+export async function refuseWrite(id: string, rev: string | undefined, refused: Refusal): Promise<void> {
+  await change<OutboxEntry>(NOTES, id, refuse<OutboxEntry>(rev, refused));
+}
+
+export async function retryWrite(id: string): Promise<void> {
+  await change<OutboxEntry>(NOTES, id, retry<OutboxEntry>);
+}
+
+/** Throw a queued edit away. Only ever because the person said so. */
+export async function removeWrite(id: string): Promise<void> {
+  await change<OutboxEntry>(NOTES, id, () => null);
+}
+
+export async function queueJournalWrite(entry: JournalWriteEntry, rebase = false): Promise<JournalWriteEntry> {
+  const stored = await change<JournalWriteEntry>(DAYS, entry.date, (now) => mergeJournalWrite(now, { ...entry, tab: TAB }, rebase));
+  return stored ?? entry;
+}
+
+export function pendingJournalWrites(): Promise<JournalWriteEntry[]> {
+  return readAll<JournalWriteEntry>(DAYS);
 }
 
 export async function pendingJournalWrite(date: string): Promise<JournalWriteEntry | undefined> {
-  return tx<JournalWriteEntry | undefined>('readonly', (s) => s.get(date) as IDBRequest<JournalWriteEntry | undefined>, JOURNAL_STORE);
+  return (await pendingJournalWrites()).find((e) => e.date === date);
+}
+
+export async function settleJournalWrite(date: string, rev: string | undefined, baseHash?: string): Promise<void> {
+  await change<JournalWriteEntry>(DAYS, date, (now) => {
+    if (!now) return undefined;
+    if (now.rev === rev) return null;
+    return baseHash ? { ...now, baseHash } : undefined;
+  });
+}
+
+export async function refuseJournalWrite(date: string, rev: string | undefined, refused: Refusal): Promise<void> {
+  await change<JournalWriteEntry>(DAYS, date, refuse<JournalWriteEntry>(rev, refused));
+}
+
+export async function retryJournalWrite(date: string): Promise<void> {
+  await change<JournalWriteEntry>(DAYS, date, retry<JournalWriteEntry>);
 }
 
 export async function removeJournalWrite(date: string): Promise<void> {
-  await tx('readwrite', (s) => s.delete(date) as IDBRequest<undefined>, JOURNAL_STORE);
+  await change<JournalWriteEntry>(DAYS, date, () => null);
+}
+
+export async function countWrites(): Promise<WriteCounts> {
+  try {
+    const rows: Queued[] = [...await pendingWrites(), ...await pendingJournalWrites()];
+    const refused = rows.filter((r) => r.refused).length;
+    return { waiting: rows.length - refused, refused };
+  } catch {
+    return { waiting: 0, refused: 0 };
+  }
+}
+
+/** Another tab queued this moments ago and is most likely sending it itself. */
+export function writtenElsewhere(entry: { tab?: string; queuedAt: string }): boolean {
+  return !!entry.tab && entry.tab !== TAB && Date.now() - Date.parse(entry.queuedAt) < FRESH_MS;
+}
+
+/** Drop this account's unsent edits: the person chose to, when signing out. */
+export async function clearWrites(): Promise<void> {
+  for (const entry of await pendingWrites()) await removeWrite(entry.id);
+  for (const entry of await pendingJournalWrites()) await removeJournalWrite(entry.date);
 }

@@ -335,6 +335,7 @@
     background var(--dur-fast) var(--ease),
     color var(--dur-fast) var(--ease);
 }
+button.workspace__build { cursor: pointer; }
 .workspace__build:hover { border-color: var(--border-hover); color: var(--text-h); }
 .workspace__build--offline,
 .workspace__build--pending,

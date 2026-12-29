@@ -36,6 +36,24 @@ forwarding websockets. Add the upgrade headers (see
 Papyra keeps working: it falls back to periodic refreshes. What you lose is live
 updates across devices and the immediate offline signal.
 
+## The sidebar says some edits are "queued" or "not saved"
+
+Everything you type is kept in your browser until the server has it.
+
+- **Queued** edits are waiting for the server. They upload by themselves.
+- **Not saved** means the server refused an edit, for example because the note is
+  larger than your reverse proxy allows. Papyra keeps the text and stops retrying.
+
+Click the label to see which notes and days are affected and why. You can try
+again, copy the text, or discard it.
+
+If your session ends first, the edits wait in that browser until the same account
+signs in again. Nobody else who signs in there sees them or sends them. Signing out
+yourself is different: Papyra tries to upload them, and if it can't, it asks
+whether to stay, download them, or sign out and delete them.
+
+Unsent edits live in that one browser. Clearing its site data deletes them.
+
 ## Everyone got signed out after an upgrade
 
 `/data/.papyra/keys/` was lost or replaced. That directory holds the keys your

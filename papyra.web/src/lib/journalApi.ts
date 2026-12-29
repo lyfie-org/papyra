@@ -7,9 +7,14 @@ import type {
   JournalEntry, JournalPatch, JournalPrefs, JournalPrefsPatch, JournalRange, JournalStats, JournalSummary, JournalTemplate, JournalToday,
 } from '../types/journal';
 import {
-  pendingJournalWrite, pendingJournalWrites, queueJournalWrite, removeJournalWrite,
+  pendingJournalWrite, pendingJournalWrites, queueJournalWrite, refuseJournalWrite, removeJournalWrite,
+  settleJournalWrite, writtenElsewhere, type JournalWriteEntry,
 } from './outbox';
+import { mergeJournalWrite } from './outboxMerge';
+import { inTurn } from './inTurn';
+import { currentAccount, judge, REPLAY_TIMEOUT_MS, SAVE_TIMEOUT_MS, type Verdict } from './saveVerdict';
 import { getSyncState, refreshPending, setSync } from './syncStatus';
+import { uuid } from './uuid';
 
 /** A real API refusal (not "can't reach the server"): the caller's problem. */
 export class JournalError extends Error {
@@ -23,12 +28,8 @@ export class JournalError extends Error {
   }
 }
 
-const SAVE_TIMEOUT_MS = 8_000;
 const SNAPSHOT_HEADER = 'X-Papyra-Snapshot';
 const UNLOCK_HEADER = 'X-Unlock-Token';
-
-/** Statuses a replay can never fix: the queued write is dropped rather than wedging the queue. */
-const DISCARDABLE = new Set([400, 404, 410, 413, 422]);
 
 async function refusal(res: Response): Promise<JournalError> {
   const data = (await res.clone().json().catch(() => null)) as { error?: string; code?: string } | null;
@@ -38,10 +39,6 @@ async function refusal(res: Response): Promise<JournalError> {
 async function read<T>(res: Response): Promise<T> {
   if (!res.ok) throw await refusal(res);
   return (await res.json()) as T;
-}
-
-function unreachable(res?: Response): boolean {
-  return !navigator.onLine || !res || res.status === 502 || res.status === 503 || res.status === 504;
 }
 
 // ── Reads ─────────────────────────────────────────────────────────────────────
@@ -118,27 +115,54 @@ export interface SaveOptions {
   /** Archive the revision this write replaces, even inside the history throttle. */
   forceSnapshot?: boolean;
   unlockToken?: string | null;
+  /** The day is locked: its text is stored here only if it can't be sent. */
+  locked?: boolean;
 }
 
 function hashOf(etag: string | null | undefined): string | undefined {
   return etag ? etag.replace(/^W\//, '').replace(/"/g, '') : undefined;
 }
 
+const turn = (date: string) => `day:${date}`;
+
+const NOT_HERE = new Set(['journal_off', 'trashed']);
+
+function putDay(
+  date: string, patch: JournalPatch, baseHash: string | undefined, force: boolean, timeout: number, unlockToken?: string | null,
+): Promise<Response> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (baseHash && patch.body !== undefined) headers['If-Match'] = `"${baseHash}"`;
+  if (force) headers[SNAPSHOT_HEADER] = 'force';
+  if (unlockToken) headers[UNLOCK_HEADER] = unlockToken;
+  return fetch(`/api/journal/${date}`, {
+    method: 'PUT', headers, body: JSON.stringify(patch), signal: AbortSignal.timeout(timeout),
+  });
+}
+
 /**
- * Save a day. 'saved' when the API took it; 'queued' when it was parked for
+ * Save a day. 'saved' when the API took it; 'queued' when it waits here for
  * later (offline, unreachable, session lapsed); 'stale' when the server moved on
  * (the caller decides — the editor shows the newer text and keeps the draft).
- * Throws a JournalError for a real refusal (a future day, a Trash day, a PIN not set…).
+ * Throws a JournalError for a real refusal (a future day, a Trash day, a PIN not set…);
+ * the text stays on this device then too.
  */
 export async function saveEntry(date: string, patch: JournalPatch, opts: SaveOptions = {}): Promise<SaveResult> {
-  const baseHash = hashOf(opts.baseHash);
+  const { body, mood, tags } = patch;
+  // Only text, mood and tags wait offline: locking and archiving need the vault.
+  const text = { ...(body !== undefined ? { body } : {}), ...(mood !== undefined ? { mood } : {}), ...(tags ? { tags } : {}) };
+  const storable = Object.keys(text).length > 0;
+  const plain = Object.keys(patch).length === Object.keys(text).length;
+  const force = !!opts.forceSnapshot;
+  const locked = !!opts.locked || !!opts.unlockToken;
+  const fresh: JournalWriteEntry = {
+    date, patch: text, baseHash: hashOf(opts.baseHash), queuedAt: new Date().toISOString(), rev: uuid(),
+    ...(locked ? { locked: true } : {}),
+  };
+  let stored = plain && !locked && await queueJournalWrite(fresh, force).then(() => true, () => false);
+
   const park = async (): Promise<SaveResult> => {
-    // Only text, mood and tags wait offline: locking and archiving need the vault.
-    const { body, mood, tags } = patch;
-    await queueJournalWrite({
-      date, patch: { ...(body !== undefined ? { body } : {}), ...(mood !== undefined ? { mood } : {}), ...(tags ? { tags } : {}) },
-      baseHash, queuedAt: new Date().toISOString(),
-    });
+    if (!stored && storable) await queueJournalWrite(fresh, force);
+    stored = true;
     await refreshPending();
     setSync({ online: false });
     return { status: 'queued' };
@@ -146,41 +170,61 @@ export async function saveEntry(date: string, patch: JournalPatch, opts: SaveOpt
 
   if (!navigator.onLine || !getSyncState().online) return park();
 
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (baseHash && patch.body !== undefined) headers['If-Match'] = `"${baseHash}"`;
-  if (opts.forceSnapshot) headers[SNAPSHOT_HEADER] = 'force';
-  if (opts.unlockToken) headers[UNLOCK_HEADER] = opts.unlockToken;
+  return inTurn(turn(date), async (): Promise<SaveResult> => {
+    const waiting = await pendingJournalWrite(date).catch(() => undefined);
+    if (stored && !waiting) {
+      const now = await fetchEntry(date);
+      return { status: 'saved', entry: now.entry, etag: now.etag };
+    }
+    const sending = stored && waiting ? waiting : mergeJournalWrite(waiting, fresh, force);
+    const refuse = async (status: number, reason: string | null) => {
+      if (!stored && storable) await queueJournalWrite(fresh, force);
+      await refuseJournalWrite(date, sending.rev, { status, reason, at: new Date().toISOString() });
+      await refreshPending();
+    };
 
-  let res: Response;
-  try {
-    res = await fetch(`/api/journal/${date}`, {
-      method: 'PUT', headers, body: JSON.stringify(patch), signal: AbortSignal.timeout(SAVE_TIMEOUT_MS),
-    });
-  } catch {
-    return park();
-  }
+    let res: Response;
+    try {
+      res = await putDay(date, { ...patch, ...sending.patch } as JournalPatch, sending.baseHash, force, SAVE_TIMEOUT_MS, opts.unlockToken);
+    } catch {
+      return park();
+    }
 
-  if (res.status === 412) {
-    const data = (await res.json().catch(() => null)) as { body?: string; etag?: string } | null;
-    return { status: 'stale', body: data?.body ?? '', etag: data?.etag ?? res.headers.get('ETag') };
-  }
-  if (!res.ok) {
-    const err = await refusal(res);
-    // A day that can't be written (future, in Trash, PIN not set, vault closed) is the
-    // caller's to explain; a server that can't be reached, a lapsed session or a
-    // hiccup is not a reason to lose the text.
-    const callerProblem = DISCARDABLE.has(res.status) || res.status === 409 || res.status === 423
-      || (res.status === 401 && err.code === 'locked');
-    if (callerProblem && !unreachable(res)) throw err;
-    if (res.status === 401 || res.status === 403) setSync({ authRequired: true });
-    return park();
-  }
+    if (res.status === 412) {
+      const data = (await res.json().catch(() => null)) as { body?: string; etag?: string } | null;
+      await refuse(412, null);
+      return { status: 'stale', body: data?.body ?? '', etag: data?.etag ?? res.headers.get('ETag') };
+    }
+    if (!res.ok) {
+      const err = await refusal(res);
+      const verdict = await judge(res);
+      const vaultClosed = res.status === 401 && err.code === 'locked';
+      // A day that can't be written (future, in Trash, PIN not set, vault closed) is the
+      // caller's to explain; a server that can't be reached, a lapsed session or a
+      // hiccup is not a reason to lose the text.
+      if (verdict.kind === 'refused' || res.status === 409 || res.status === 423 || vaultClosed) {
+        if (err.code && NOT_HERE.has(err.code)) {
+          if (!stored && storable) await queueJournalWrite(fresh, force);
+          await refreshPending();
+        } else await refuse(res.status, err.message);
+        throw err;
+      }
+      if (verdict.kind === 'signedOut') setSync({ authRequired: true });
+      return park();
+    }
 
-  // The server has this day now: a queued copy would only overwrite it later.
+    const etag = res.headers.get('ETag');
+    await settleJournalWrite(date, stored ? sending.rev : waiting?.rev, hashOf(etag)).catch(() => undefined);
+    await refreshPending();
+    if (!getSyncState().online) setSync({ online: true });
+    return { status: 'saved', entry: (await res.json()) as JournalEntry, etag };
+  });
+}
+
+/** The writer chose the other device's text: their own unsent words for that day go. */
+export async function dropUnsentDay(date: string): Promise<void> {
   await removeJournalWrite(date).catch(() => undefined);
   await refreshPending();
-  if (!getSyncState().online) setSync({ online: true });
-  return { status: 'saved', entry: (await res.json()) as JournalEntry, etag: res.headers.get('ETag') };
 }
 
 /** Append text to a day (the same call an agent on a key makes). */
@@ -193,61 +237,59 @@ export async function appendToDay(date: string, text: string, heading?: string):
 /**
  * Replay the journal queue, oldest first. A day another device wrote meanwhile
  * (412) is overwritten by the queued text — last write wins, but the server
- * archives the newer revision first, so nothing is lost — and reported.
+ * archives the newer revision first, so nothing is lost — and reported. A day
+ * the server refuses stays here, and never holds up the days behind it.
  */
 export async function flushJournalOutbox(): Promise<{ synced: number; conflicts: string[] }> {
-  const queued = await pendingJournalWrites().catch(() => []);
-  if (queued.length === 0) return { synced: 0, conflicts: [] };
-  setSync({ syncing: true });
+  const queued = (await pendingJournalWrites().catch(() => [])).filter((e) => !e.refused && !writtenElsewhere(e));
   const conflicts: string[] = [];
   let synced = 0;
+  if (queued.length === 0) return { synced, conflicts };
 
-  for (const entry of queued) {
-    const send = (ifMatch: string | undefined, force: boolean) => {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (ifMatch && entry.patch.body !== undefined) headers['If-Match'] = `"${ifMatch}"`;
-      if (force) headers[SNAPSHOT_HEADER] = 'force';
-      return fetch(`/api/journal/${entry.date}`, { method: 'PUT', headers, body: JSON.stringify(entry.patch) });
-    };
-    let res: Response;
-    try {
-      res = await send(entry.baseHash, false);
-      if (res.status === 412) {
-        res = await send(undefined, true);
-        if (res.ok) conflicts.push(entry.date);
+  setSync({ syncing: true });
+  const account = await currentAccount();
+  if (account !== 'same') {
+    setSync({
+      syncing: false,
+      ...(account === 'signedOut' ? { authRequired: true } : {}),
+      ...(account === 'away' ? { online: false } : {}),
+    });
+    return { synced, conflicts };
+  }
+
+  for (const { date } of queued) {
+    const outcome = await inTurn(turn(date), async (): Promise<Verdict['kind'] | 'skipped' | 'off'> => {
+      const entry = await pendingJournalWrite(date);
+      if (!entry || entry.refused) return 'skipped';
+      try {
+        let res = await putDay(date, entry.patch as JournalPatch, entry.baseHash, false, REPLAY_TIMEOUT_MS);
+        if (res.status === 412) {
+          res = await putDay(date, entry.patch as JournalPatch, undefined, true, REPLAY_TIMEOUT_MS);
+          if (res.ok) conflicts.push(date);
+        }
+        // A journal switched off (maybe on another device) answers 404 to everything. That is not
+        // "this day doesn't exist": keep the whole queue; it goes up when the journal is back on.
+        if (res.status === 404 && (await refusal(res)).code === 'journal_off') return 'off';
+        const verdict = await judge(res);
+        if (verdict.kind === 'saved') await settleJournalWrite(date, entry.rev, hashOf(res.headers.get('ETag')));
+        if (verdict.kind === 'refused') {
+          await refuseJournalWrite(date, entry.rev, { status: verdict.status, reason: verdict.reason, at: new Date().toISOString() });
+        }
+        return verdict.kind;
+      } catch {
+        return 'away';
       }
-    } catch {
-      setSync({ syncing: false, online: false });
+    });
+    if (outcome === 'saved') synced += 1;
+    if (outcome === 'off' || outcome === 'away' || outcome === 'signedOut') {
+      setSync({
+        syncing: false,
+        ...(outcome === 'signedOut' ? { authRequired: true } : {}),
+        ...(outcome === 'away' ? { online: false } : {}),
+      });
       await refreshPending();
       return { synced, conflicts };
     }
-    if (!res.ok) {
-      // A journal switched off (maybe on another device) answers 404 to everything. That is not
-      // "this day doesn't exist": keep the whole queue; it goes up when the journal is back on.
-      if (res.status === 404 && (await res.clone().json().catch(() => null))?.code === 'journal_off') {
-        setSync({ syncing: false });
-        await refreshPending();
-        return { synced, conflicts };
-      }
-      if (unreachable(res)) {
-        setSync({ syncing: false, online: false });
-        await refreshPending();
-        return { synced, conflicts };
-      }
-      // A day that went to the Trash (or can't be written yet) keeps its text queued
-      // — restoring the day lets it land — without holding up the days behind it.
-      if (res.status === 409) continue;
-      // A session that lapsed, a server hiccup: keep the text, try again later.
-      if (!DISCARDABLE.has(res.status)) {
-        setSync({ syncing: false, authRequired: res.status === 401 || res.status === 403 });
-        await refreshPending();
-        return { synced, conflicts };
-      }
-      await removeJournalWrite(entry.date);
-      continue;
-    }
-    await removeJournalWrite(entry.date);
-    synced += 1;
   }
   await refreshPending();
   setSync({ syncing: false, online: true });

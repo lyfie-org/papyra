@@ -1,16 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Note } from '../types/note';
-import type { OutboxEntry } from './outbox';
+import { memoryOutbox, notes as queue } from '../test/memoryOutbox';
 
-const queue = new Map<string, OutboxEntry>();
+vi.mock('./outbox', () => memoryOutbox);
+vi.mock('./queueOwner', () => ({ queueOwner: () => '7' }));
 
-vi.mock('./outbox', () => ({
-  queueWrite: async (e: OutboxEntry) => { queue.set(e.id, e); },
-  pendingWrite: async (id: string) => queue.get(id),
-  pendingWrites: async () => [...queue.values()],
-  removeWrite: async (id: string) => { queue.delete(id); },
-}));
 vi.mock('./syncStatus', () => ({
   refreshPending: async () => queue.size,
   setSync: () => {},

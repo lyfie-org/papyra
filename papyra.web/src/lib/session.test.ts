@@ -23,16 +23,12 @@ describe('clearSessionData', () => {
     expect(qc.getQueryData(['inbox'])).toBeUndefined();
   });
 
-  it('discards queued offline writes', async () => {
-    const qc = new QueryClient();
+  it('leaves unsent edits for the account that typed them', async () => {
     const clear = vi.spyOn(outbox, 'clearWrites').mockResolvedValue();
 
-    await clearSessionData(qc);
+    await clearSessionData(new QueryClient());
 
-    // Outbox entries carry a note id but no owner, so replaying them after a
-    // different account signs in would write one user's edits into another's
-    // vault. Losing unsent edits is the lesser harm.
-    expect(clear).toHaveBeenCalledOnce();
+    expect(clear).not.toHaveBeenCalled();
   });
 
   it('tells the service worker to drop its cached API replies', async () => {
