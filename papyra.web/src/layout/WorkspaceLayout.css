@@ -342,11 +342,11 @@ button.workspace__build { cursor: pointer; }
 .workspace__build--syncing {
   background: var(--warn-bg);
   border-color: var(--warn-border);
-  color: var(--warn);
+  color: var(--text-h);
 }
 .workspace__build--offline:hover,
 .workspace__build--pending:hover,
-.workspace__build--syncing:hover { border-color: var(--warn); color: var(--warn); }
+.workspace__build--syncing:hover { border-color: var(--warn); color: var(--text-h); }
 .workspace__build .workspace__status-dot { width: 7px; height: 7px; }
 .workspace__status-label {
   min-width: 0;

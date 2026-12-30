@@ -3766,6 +3766,7 @@ notes.MapPut("/{id}", async (
     NoteWriteLocks writeLocks,
     LockedNoteSealer sealer,
     IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions> json,
+    IHubContext<NotesHub> hub,
     CancellationToken ct) =>
 {
     // A new note's file starts under its id until it has a title (then it is
@@ -4058,6 +4059,7 @@ notes.MapPut("/{id}", async (
     if (prior is not null && !note.Secure)
         http.RequestServices.GetRequiredService<RenamePropagationService>().TitleChanged(uid, id, prior.Title, note.Title);
 
+    hub.TellOthers(http, uid, prior is null ? "NoteCreated" : "NoteUpdated", NoteMetadata.From(note));
     return Done(note);
 
     IResult Done(Note saved)
@@ -4189,6 +4191,8 @@ notes.MapDelete("/{id}", async (
     EmbeddingService embeddings,
     ICollabEngine collab,
     CollabStateStore collabStates,
+    IHubContext<NotesHub> hub,
+    HttpContext http,
     CancellationToken ct) =>
 {
     var uid = Uid(user);
@@ -4205,6 +4209,7 @@ notes.MapDelete("/{id}", async (
     search.RemoveNote(uid, id); // watcher skips the echo, so drop from the index here
     await embeddings.RemoveNoteAsync(uid, id, ct); // and drop its vectors
 
+    hub.TellOthers(http, uid, "NoteDeleted", new { id });
     return Results.NoContent();
 });
 
@@ -4215,7 +4220,8 @@ notes.MapDelete("/{id}", async (
 notes.MapPost("/{id}/trash", async (
     string id, ClaimsPrincipal user, VaultState state,
     MarkdownStorageService storage, WriteRing writeRing, SearchIndexService search,
-    EmbeddingService embeddings, ICollabEngine collab, NoteWriteLocks writeLocks, CancellationToken ct) =>
+    EmbeddingService embeddings, ICollabEngine collab, NoteWriteLocks writeLocks,
+    IHubContext<NotesHub> hub, HttpContext http, CancellationToken ct) =>
 {
     var uid = Uid(user);
     var path = state.PathFor(uid, id);
@@ -4233,13 +4239,15 @@ notes.MapPost("/{id}/trash", async (
     state.Upsert(uid, path, note);
     search.RemoveNote(uid, id); // hidden from search while trashed
     await embeddings.RemoveNoteAsync(uid, id, ct); // and from semantic search + RAG
+    hub.TellOthers(http, uid, "NoteUpdated", NoteMetadata.From(note));
     return Results.NoContent();
 });
 
 notes.MapPost("/{id}/untrash", async (
     string id, ClaimsPrincipal user, VaultState state,
     MarkdownStorageService storage, WriteRing writeRing, SearchIndexService search,
-    EmbeddingService embeddings, NoteWriteLocks writeLocks, CancellationToken ct) =>
+    EmbeddingService embeddings, NoteWriteLocks writeLocks,
+    IHubContext<NotesHub> hub, HttpContext http, CancellationToken ct) =>
 {
     var uid = Uid(user);
     var path = state.PathFor(uid, id);
@@ -4255,6 +4263,7 @@ notes.MapPost("/{id}/untrash", async (
     search.IndexNote(uid, note);
     // Restore semantic coverage too — the vectors were dropped when it was trashed.
     if (!note.Secure) embeddings.Enqueue(uid, id, note.Body);
+    hub.TellOthers(http, uid, "NoteUpdated", NoteMetadata.From(note));
     return Results.NoContent();
 });
 
@@ -5263,6 +5272,7 @@ notes.MapPost("/{id}/restore/{snapshotId}", async (
     ICollabEngine collab,
     CollabStateStore collabStates,
     NoteWriteLocks writeLocks,
+    IHubContext<NotesHub> hub,
     IConfiguration config,
     IHostEnvironment env,
     ILoggerFactory loggerFactory,
@@ -5325,6 +5335,7 @@ notes.MapPost("/{id}/restore/{snapshotId}", async (
     if (liveRoom) await collab.RestoreAsync(uid, id, note.Body, ct);
     // The version that holds what was just replaced — restoring it undoes this.
     if (undoId is not null) http.Response.Headers["Papyra-Undo-Snapshot"] = undoId;
+    hub.TellOthers(http, uid, "NoteUpdated", NoteMetadata.From(note));
     return Results.Ok(note);
 });
 

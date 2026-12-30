@@ -14,7 +14,9 @@ import { createPapyraEditorAdapter, OWN_MEDIA } from '../lib/papyraEditorAdapter
 import { useMediaMetaReady } from '../lib/mediaMeta';
 import { tintInkClass } from '../lib/noteColors';
 import { PAPYRA_EDITOR_FEATURES, PAPYRA_EDITOR_THEME, PAPYRA_TOOLBAR_LAYOUT, createToolbarItems } from '../lib/editorToolbar';
-import { putNote } from '../lib/notesApi';
+import { putNote, type EditStart } from '../lib/notesApi';
+import { stateOf } from '../lib/outboxMerge';
+import { rememberCaret, restoreCaret, type CaretPlace } from '../lib/caretPlace';
 import { uuid } from '../lib/uuid';
 import { patchNoteInCache } from '../lib/notesCache';
 import { patchDraft } from '../lib/noteDrafts';
@@ -91,6 +93,12 @@ function forgetHistory(editor: LexicalEditor | null | undefined) {
   editor?.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined);
 }
 
+const QUIET_MS = 1500;
+
+function sameText(a: string, b: string): boolean {
+  return a === b || a.replace(/\r\n/g, '\n').trimEnd() === b.replace(/\r\n/g, '\n').trimEnd();
+}
+
 const STATUS_LABEL = {
   idle: '',
   saving: 'Saving…',
@@ -165,7 +173,7 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
         const id = uuid();
         await putNote(id, {
           title: target, tags: [], color: null, pinned: false, archived: false, kind: 'note', body: '',
-        });
+        }, 'new');
         await queryClient.invalidateQueries({ queryKey: ['notes'] });
         navigate(`/note/${id}`);
       })(),
@@ -327,7 +335,13 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
   // the revision is archived in History and the file holds the local text.
   const onOverwrote = useCallback(() => setPending(null), []);
 
-  const { status, isDirty, bump, reset, flush, hold, isHeld, savedRef } = useAutoSave(note, getDraft, getSaveDraft, onSaved, isCollab, onOverwrote);
+  const confirmedId = useRef(isDraft ? null : note.id);
+  const isNew = useCallback(() => {
+    if (!isDraft || confirmedId.current === note.id) return false;
+    confirmedId.current = note.id;
+    return true;
+  }, [isDraft, note.id]);
+  const { status, isDirty, bump, reset, flush, hold, isHeld, savedRef, originRef } = useAutoSave(note, getDraft, getSaveDraft, onSaved, isCollab, onOverwrote, isNew);
   // Keyboard users land inside the editor instead of at the top of the page.
   useDialogFocus(sheetRef);
 
@@ -394,6 +408,7 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
   // What the editor currently displays — the yardstick for detecting that the
   // server snapshot (refreshed by SignalR invalidation) carries a new revision.
   const shown = useRef({ id: note.id, title: note.title, body: note.body });
+  const historyAsked = useRef<string | null>(null);
   // A remote revision that arrived while history was open. The canvas is showing
   // a past version then, so it can neither be adopted (the remount would drop the
   // read-only preview) nor judged against the draft (the "draft" is the preview,
@@ -401,6 +416,9 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
   const deferredRemote = useRef<{ title: string; body: string } | null>(null);
   // Where focus was when a remote adopt remounted the canvas (see applyRemote).
   const focusToRestore = useRef<{ el: HTMLElement; start: number | null; end: number | null } | null>(null);
+  const caretToRestore = useRef<CaretPlace | null>(null);
+  const lastTyped = useRef(0);
+  const [quietTick, setQuietTick] = useState(0);
 
   // Note where focus is, if it is in a field outside the canvas (the title, a tag
   // input). Loading markdown into a fresh Lexical editor moves the DOM selection
@@ -429,6 +447,7 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
     // sent, e.g. whitespace the file drops) pulled the caret out of the title
     // mid-word. Remember where focus was; onReady puts it back.
     rememberFieldFocus();
+    caretToRestore.current = rememberCaret(editorRef.current?.getLexicalEditor());
     titleRef.current = next.title;
     latestBody.current = next.body;
     setTitle(next.title);
@@ -534,6 +553,10 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
       shown.current = { id: note.id, ...incoming };
       return;
     }
+    if (incoming.title === savedRef.current.title && sameText(incoming.body, originRef.current)) {
+      shown.current = { id: note.id, ...incoming };
+      return;
+    }
     // Ask the editor itself whether it is holding unsaved text, rather than
     // trusting the isDirty flag alone. The flag is React state set from an
     // event handler, so a remote revision that lands in the same tick as the
@@ -544,13 +567,18 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
     const holdingUnsaved = isDirty
       || draft.title !== savedRef.current.title
       || draft.body !== savedRef.current.body;
-    if (!holdingUnsaved) { applyRemote(incoming); return; }
+    if (!holdingUnsaved) {
+      const quietIn = lastTyped.current + QUIET_MS - Date.now();
+      if (quietIn <= 0) { applyRemote(incoming); return; }
+      const timer = setTimeout(() => setQuietTick((n) => n + 1), quietIn);
+      return () => clearTimeout(timer);
+    }
     // Dirty: protect the caret, surface the conflict for the user to resolve —
     // and stop autosave writing the draft over the revision meanwhile.
     shown.current = { id: note.id, ...incoming };
     hold(true);
     setPending(incoming);
-  }, [note, isDirty, applyRemote, savedRef, getDraft, history, collabLive, reset, hold]);
+  }, [note, isDirty, applyRemote, savedRef, originRef, getDraft, history, collabLive, reset, hold, quietTick]);
 
   // Keep my local edits: write them over the remote revision now. The save asks
   // the server to archive that revision first, so it stays in History; a
@@ -571,7 +599,7 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
       awaitingBaseline.current = false;
       if (!hasBridgePlaceholder(markdown)) {
         latestBody.current = markdown;
-        reset({ title: titleRef.current, body: markdown });
+        reset({ title: titleRef.current, body: markdown }, originRef.current);
         return;
       }
     }
@@ -580,8 +608,9 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
     if (suppressSave.current) return;
     if (markdown === latestBody.current) return;
     latestBody.current = markdown;
+    lastTyped.current = Date.now();
     bump();
-  }, [bump, reset]);
+  }, [bump, reset, originRef]);
 
   // Toolbar frontmatter mutation: PUT the live draft plus the changed YAML field,
   // so a pin/color/archive flip never clobbers unsaved body/title. Re-baselines
@@ -593,11 +622,13 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
   // went missing. `fm` is the latest intended frontmatter; it only re-reads the
   // note from the server once nothing is in flight.
   const fm = useRef({ tags: note.tags, color: note.color, pinned: note.pinned, archived: note.archived, kind: note.kind });
+  const fmSent = useRef({ tags: note.tags, color: note.color, pinned: note.pinned, archived: note.archived, kind: note.kind });
   const fmChain = useRef<Promise<void>>(Promise.resolve());
   const fmInFlight = useRef(0);
   useEffect(() => {
     if (fmInFlight.current === 0) {
       fm.current = { tags: note.tags, color: note.color, pinned: note.pinned, archived: note.archived, kind: note.kind };
+      fmSent.current = fm.current;
     }
   }, [note]);
 
@@ -621,20 +652,25 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
       const overwriting = heldAtCall || isHeld();
       // Same offline-safe seam as the autosave path: parks in the outbox when the
       // API is unreachable instead of throwing away the toggle.
+      const text = draft.body === savedRef.current.body ? originRef.current : draft.body;
+      const start: EditStart = isNew()
+        ? 'new'
+        : { ...note, ...fmSent.current, title: savedRef.current.title, body: originRef.current };
       await putNote(note.id, {
         title: draft.title,
         ...intended,
-        body: draft.body,
+        body: text,
         // `secure` is never sent from here (see toggleSecure); the API reads an
         // absent value as "leave the lock alone".
-      }, note.updated, { collab: collabRef.current, forceSnapshot: overwriting, locked: !!note.secure });
-      reset(draft);
+      }, start, { collab: collabRef.current, forceSnapshot: overwriting, locked: !!note.secure });
+      fmSent.current = intended;
+      reset(draft, text);
       if (overwriting) setPending(null);
       // A color flip remounts the editor (theme swap, see key/style below); seed the
       // fresh mount with the live text so unsaved edits survive the remount.
       latestBody.current = draft.body;
       setBody(draft.body);
-      shown.current = { id: note.id, title: draft.title, body: draft.body };
+      shown.current = { id: note.id, title: draft.title, body: text };
     }).catch(() => {
       toast('Couldn’t save that change.');
     }).finally(() => {
@@ -645,7 +681,7 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
     });
     fmChain.current = run;
     return run;
-  }, [getDraft, note.id, note.updated, note.secure, reset, queryClient, isLocked, toast, isDraft, isHeld]);
+  }, [getDraft, note, reset, queryClient, isLocked, toast, isDraft, isHeld, isNew, savedRef, originRef]);
 
   // Lock or unlock the note. Not through saveFrontmatter: that path parks a failed
   // write in the offline outbox, and the two refusals here are answers, not
@@ -670,6 +706,7 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
         body: JSON.stringify({
           title: draft.title, tags: note.tags, color: note.color, pinned: note.pinned,
           archived: note.archived, kind: note.kind, body: draft.body, secure: next,
+          ...(next ? { base: stateOf({ ...note, title: savedRef.current.title, body: originRef.current }) } : {}),
         }),
       });
     } catch {
@@ -692,7 +729,7 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
     shown.current = { id: note.id, title: draft.title, body: draft.body };
     void queryClient.invalidateQueries({ queryKey: ['notes'] });
     toast(next ? 'Note locked and moved to the Vault.' : 'Note unlocked — it is back with your other notes.');
-  }, [isLocked, note, getDraft, toast, navigate, queryClient, reset, isHeld]);
+  }, [isLocked, note, getDraft, toast, navigate, queryClient, reset, isHeld, savedRef, originRef]);
 
   // Enter history. Flush any unsaved edits FIRST, so the live draft is on disk:
   // the server leaves out versions identical to the live file, and "Now" on the
@@ -720,6 +757,13 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
     // The timeline pins to the top of the sheet; start there, title in view.
     if (editorScrollRef.current) editorScrollRef.current.scrollTop = 0;
   }, [history, flush, reset, getDraft]);
+
+  useEffect(() => {
+    const asked = new URLSearchParams(window.location.search).has('history');
+    if (!asked || historyAsked.current === location.key || isDraft || isLocked || !mediaReady || !lexicalEditor) return;
+    historyAsked.current = location.key;
+    void openHistory();
+  }, [location.key, isDraft, isLocked, mediaReady, lexicalEditor, openHistory]);
 
   // Review: show the outside revision instead of the draft. Adopting remounts
   // the editor on it (never a patch of the live canvas), which drops the draft,
@@ -817,12 +861,12 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
       await putNote(note.id, {
         title: draft.title, tags: note.tags, color: note.color, pinned: note.pinned,
         archived: note.archived, kind: note.kind, body: draft.body,
-      });
+      }, isNew() ? 'new' : { ...note, title: savedRef.current.title, body: originRef.current });
       reset(draft);
       await queryClient.invalidateQueries({ queryKey: ['notes'] });
     }
     setShareOpen(true);
-  }, [isDraft, getDraft, note, reset, queryClient]);
+  }, [isDraft, getDraft, note, reset, queryClient, isNew, savedRef, originRef]);
 
   // Archive: the frontmatter save carries the live draft, so nothing is left to
   // flush afterwards — cancel the debounce so a stale save (with archived: false
@@ -891,7 +935,7 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
           // Locked notes are read-only until unlocked: a title edit would schedule a
           // save whose (withheld) body is empty. History shows a past version.
           readOnly={isLocked || history}
-          onChange={(e) => { titleRef.current = e.target.value; setTitle(e.target.value); bump(); }}
+          onChange={(e) => { titleRef.current = e.target.value; setTitle(e.target.value); lastTyped.current = Date.now(); bump(); }}
         />
         {collabLive && !history && !focus && (
           <CollabPresence
@@ -1051,6 +1095,9 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
             // a tag field…) — after Lexical has finished claiming the selection.
             const restore = focusToRestore.current;
             focusToRestore.current = null;
+            const caret = caretToRestore.current;
+            caretToRestore.current = null;
+            if (caret && !restore) requestAnimationFrame(() => requestAnimationFrame(() => restoreCaret(lexical, caret)));
             if (restore) {
               requestAnimationFrame(() => requestAnimationFrame(() => {
                 if (!restore.el.isConnected) return;
@@ -1091,7 +1138,7 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
             // modified externally / Overwrite with Local" on a note the user had
             // never touched. The draft is clean by definition here: the editor was
             // just built from this body and nothing has been typed.
-            reset({ title: titleRef.current, body: normalised });
+            reset({ title: titleRef.current, body: normalised }, originRef.current);
             releaseHeight();
           }}
         />

@@ -5,6 +5,9 @@
 
 import { countWrites } from './outbox';
 
+export type MergeKind = 'merged' | 'kept_both' | 'restored' | 'trashed';
+export interface MergeNotice { id: string; title: string; what: MergeKind }
+
 export interface SyncState {
   /** Browser connectivity. The API being unreachable also flips this false. */
   online: boolean;
@@ -14,6 +17,7 @@ export interface SyncState {
   attention: number;
   /** The last note whose offline text went to its History because it was open live. */
   keptInHistory: { id: string; title: string } | null;
+  merges: MergeNotice[];
   /** A replay is in flight. */
   syncing: boolean;
   /** ISO time the outbox last drained completely. */
@@ -37,6 +41,7 @@ let state: SyncState = {
   pending: 0,
   attention: 0,
   keptInHistory: null,
+  merges: [],
   syncing: false,
   lastSyncedAt: null,
   conflicts: [],
@@ -62,6 +67,7 @@ export function setSync(patch: Partial<SyncState>): void {
     next.pending === state.pending &&
     next.attention === state.attention &&
     next.keptInHistory === state.keptInHistory &&
+    next.merges === state.merges &&
     next.syncing === state.syncing &&
     next.lastSyncedAt === state.lastSyncedAt &&
     next.conflicts === state.conflicts &&

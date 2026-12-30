@@ -29,7 +29,8 @@ export async function listUnsent(): Promise<UnsentItem[]> {
   const open = currentUnlockToken() !== null;
   const items: UnsentItem[] = (await pendingWrites()).map((e) => {
     const hidden = !!e.locked && !open;
-    const text = e.collab || hidden ? null : e.payload.body;
+    const aside = (e.earlier ?? []).filter((step) => step.aside && !step.collab).map((step) => step.payload.body);
+    const text = e.collab || hidden ? null : [...aside, e.payload.body].join('\n\n');
     return {
       kind: 'note', id: e.id, title: e.payload.title.trim() || firstLine(text ?? ''), text, hidden,
       queuedAt: e.queuedAt, refused: e.refused,

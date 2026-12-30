@@ -51,8 +51,8 @@ describe('force-snapshot writes', () => {
 
   it('keeps the request through the outbox, even when a later save replaces the entry', async () => {
     online = false;
-    await putNote('n1', payload, '2026-10-01T00:00:00Z', { forceSnapshot: true });
-    await putNote('n1', { ...payload, body: 'mine, more' }, '2026-10-01T00:00:00Z');
+    await putNote('n1', payload, { ...payload, updated: '2026-10-01T00:00:00Z' }, { forceSnapshot: true });
+    await putNote('n1', { ...payload, body: 'mine, more' }, { ...payload, updated: '2026-10-01T00:00:00Z' });
     expect(queue.get('n1')).toMatchObject({ forceSnapshot: true, payload: { body: 'mine, more' } });
 
     online = true;

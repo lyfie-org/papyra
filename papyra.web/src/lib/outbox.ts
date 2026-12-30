@@ -1,5 +1,5 @@
 import { queueOwner } from './queueOwner';
-import { mergeJournalWrite, mergeNoteWrite } from './outboxMerge';
+import { attemptNote, mergeJournalWrite, mergeNoteWrite, refuseNote, settleNote } from './outboxMerge';
 import { uuid } from './uuid';
 
 export interface NoteWritePayload {
@@ -13,6 +13,8 @@ export interface NoteWritePayload {
   /** Omitted leaves the note's lock state alone, matching the API. */
   secure?: boolean;
 }
+
+export type NoteState = Omit<NoteWritePayload, 'secure'>;
 
 /** Why the server would not take a write. It waits here for the person to decide. */
 export interface Refusal {
@@ -34,9 +36,22 @@ interface Queued {
   refused?: Refusal;
 }
 
-export interface OutboxEntry extends Queued {
-  id: string;
+export interface NoteStep {
   payload: NoteWritePayload;
+  from?: NoteState;
+  created?: boolean;
+  collab?: boolean;
+  trashed?: boolean;
+  aside?: boolean;
+  rev?: string;
+}
+
+export interface OutboxEntry extends Queued, NoteStep {
+  id: string;
+  attempted?: boolean;
+  earlier?: NoteStep[];
+  replace?: boolean;
+  withheld?: boolean;
   /** `updated` of the server revision this edit was based on (ISO), if known. */
   base?: string;
   /**
@@ -205,15 +220,15 @@ export async function pendingWrite(id: string): Promise<OutboxEntry | undefined>
 
 /** The server has `rev`. A newer edit that arrived meanwhile stays, now based on what was just saved. */
 export async function settleWrite(id: string, rev: string | undefined, updated?: string): Promise<void> {
-  await change<OutboxEntry>(NOTES, id, (now) => {
-    if (!now) return undefined;
-    if (now.rev === rev) return null;
-    return updated ? { ...now, base: updated } : undefined;
-  });
+  await change<OutboxEntry>(NOTES, id, (now) => settleNote(now, rev, updated));
 }
 
 export async function refuseWrite(id: string, rev: string | undefined, refused: Refusal): Promise<void> {
-  await change<OutboxEntry>(NOTES, id, refuse<OutboxEntry>(rev, refused));
+  await change<OutboxEntry>(NOTES, id, (now) => refuseNote(now, rev, refused));
+}
+
+export function attemptWrite(id: string): Promise<OutboxEntry | undefined> {
+  return change<OutboxEntry>(NOTES, id, attemptNote);
 }
 
 export async function retryWrite(id: string): Promise<void> {

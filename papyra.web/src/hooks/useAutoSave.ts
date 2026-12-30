@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { Note } from '../types/note';
-import { putNote } from '../lib/notesApi';
+import { putNote, type EditStart } from '../lib/notesApi';
 
 export type SaveStatus = 'idle' | 'saving' | 'saved' | 'queued' | 'held' | 'refused';
 
@@ -42,6 +42,7 @@ export function useAutoSave(
   isCollab?: () => boolean,
   /** A save went out over a held revision (see `hold`), which is now resolved. */
   onOverwrote?: () => void,
+  isNew?: () => boolean,
 ) {
   const [status, setStatus] = useState<SaveStatus>('idle');
   // isDirty drives caret protection: a remote update may only overwrite the
@@ -54,6 +55,7 @@ export function useAutoSave(
   // normalising markdown on open shouldn't masquerade as a user edit). Also the
   // baseline used to recognise our own write echoing back through the cache.
   const saved = useRef<Draft>({ title: note.title, body: note.body });
+  const origin = useRef(note.body);
   // A revision the editor hasn't adopted is on disk (NoteEditor's "modified
   // externally" banner). Autosave stands down until the person chooses — saving
   // now would replace that revision before they had. A save that still goes out
@@ -82,6 +84,14 @@ export function useAutoSave(
     const draft = (getSaveDraft ?? getDraft)();
     const overwriting = held.current;
 
+    const start: EditStart = isNew?.() ? 'new' : { ...note, title: saved.current.title, body: origin.current };
+    const text = draft.body === saved.current.body ? origin.current : draft.body;
+
+    const before = { saved: saved.current, origin: origin.current };
+    const priorBody = before.saved.body;
+    saved.current = draft;
+    origin.current = text;
+
     setStatus('saving');
     // putNote parks the write in the offline outbox rather than throwing when
     // the API is unreachable, so a disconnection never costs the user keystrokes.
@@ -94,16 +104,21 @@ export function useAutoSave(
         pinned: note.pinned,
         archived: note.archived,
         kind: note.kind,
-        body: draft.body,
+        body: text,
       },
-      note.updated,
-      { collab: !!isCollab?.(), forceSnapshot: overwriting, locked: !!note.secure },
-    );
+      start,
+      { collab: !!isCollab?.(), forceSnapshot: overwriting, locked: !!note.secure, replace: !!opts?.overwrite && overwriting },
+    ).catch((err: unknown) => {
+      if (saved.current === draft) {
+        saved.current = before.saved;
+        origin.current = before.origin;
+      }
+      throw err;
+    });
 
-    const priorBody = saved.current.body;
-    saved.current = draft;
-    setIsDirty(false);
-    setStatus(outcome);
+    const now = getDraft();
+    if (now.title === saved.current.title && now.body === saved.current.body) setIsDirty(false);
+    if (saved.current === draft) setStatus(outcome);
     if (overwriting) {
       held.current = false;
       onOverwrote?.();
@@ -113,7 +128,7 @@ export function useAutoSave(
     // so refresh the grid's snapshot ourselves. A queued write refreshes too —
     // the read path merges the outbox back over the server snapshot.
     queryClient.invalidateQueries({ queryKey: ['notes'] });
-  }, [getDraft, getSaveDraft, onSaved, note.id, note.tags, note.color, note.pinned, note.archived, note.kind, note.updated, note.secure, queryClient, isCollab, onOverwrote]);
+  }, [getDraft, getSaveDraft, onSaved, note, queryClient, isCollab, onOverwrote, isNew]);
 
   // Mark dirty: reset the debounce window on every keystroke (reset-on-new).
   // While held, nothing is scheduled: the edit waits for the person's choice.
@@ -146,11 +161,12 @@ export function useAutoSave(
   // Re-baseline to a known-on-disk draft without writing (used when the editor
   // adopts a remote update). Cancels any pending save and clears the dirty flag.
   // Adopting is also the one way to resolve a hold without writing.
-  const reset = useCallback((draft: Draft) => {
+  const reset = useCallback((draft: Draft, serverText = draft.body) => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
     held.current = false;
     saved.current = draft;
+    origin.current = serverText;
     setIsDirty(false);
     setStatus('idle');
   }, []);
@@ -174,5 +190,5 @@ export function useAutoSave(
 
   const isHeld = useCallback(() => held.current, []);
 
-  return { status, isDirty, bump, reset, flush, hold, isHeld, savedRef: saved };
+  return { status, isDirty, bump, reset, flush, hold, isHeld, savedRef: saved, originRef: origin };
 }

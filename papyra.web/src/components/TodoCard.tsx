@@ -52,7 +52,7 @@ function TodoCard({ note }: { note: Note }) {
     await putNote(note.id, {
       title: note.title, tags: note.tags, color: note.color,
       pinned: note.pinned, archived: note.archived, kind: 'todo', body,
-    }, note.updated);
+    }, note);
     await queryClient.invalidateQueries({ queryKey: ['notes'] });
   }
 
@@ -69,7 +69,7 @@ function TodoCard({ note }: { note: Note }) {
     await putNote(now.id, {
       title: now.title, tags: now.tags, color: now.color,
       pinned: now.pinned, archived: now.archived, kind: 'todo', body,
-    }, now.updated);
+    }, now);
     await queryClient.invalidateQueries({ queryKey: ['notes'] });
   }
 
@@ -114,7 +114,7 @@ function TodoCard({ note }: { note: Note }) {
     await putNote(note.id, {
       title: note.title, tags: note.tags, color: note.color,
       pinned, archived: note.archived, kind: 'todo', body: note.body,
-    }, note.updated);
+    }, note);
     queryClient.invalidateQueries({ queryKey: ['notes'] });
   }
 
@@ -132,7 +132,7 @@ function TodoCard({ note }: { note: Note }) {
     await putNote(note.id, {
       title: note.title, tags: note.tags, color: note.color,
       pinned: note.pinned, archived: true, kind: 'todo', body: note.body,
-    }, note.updated);
+    }, note);
     queryClient.invalidateQueries({ queryKey: ['notes'] });
   }
 

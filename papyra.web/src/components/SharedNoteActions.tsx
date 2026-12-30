@@ -114,7 +114,7 @@ function SharedMenu({ share, className, size, onTags }: {
     await putNote(uuid(), {
       title: share.title.trim() ? `${share.title} copy` : '',
       tags: share.tags ?? [], color: share.color, pinned: false, archived: false, kind: 'note', body: share.body,
-    });
+    }, 'new');
     void queryClient.invalidateQueries({ queryKey: ['notes'] });
     toast('Copy made in your notes.');
   }

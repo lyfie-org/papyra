@@ -411,6 +411,7 @@ function DeskScrollReset() {
   const params = new URLSearchParams(location.search);
   params.delete('open'); // ?open= overlays a shared note; the page underneath stays put
   params.delete('comment'); // ?comment= jumps to a thread in the open note
+  params.delete('history');
   params.delete('s');    // Settings' jump-to-section scrolls on its own
   params.delete('locate'); // a search's "take me to note" scrolls to the card itself
   const page = `${location.pathname}?${params.toString()}`;

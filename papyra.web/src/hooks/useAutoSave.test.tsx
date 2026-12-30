@@ -121,3 +121,77 @@ describe('autosave over a revision the editor has not adopted', () => {
     expect(writes()).toEqual([{ body: 'mine, edited', force: true }]);
   });
 });
+
+describe('what a save says it started from', () => {
+  const starts = () => putNote.mock.calls.map(([, payload, start, opts]) => ({
+    from: start === 'new' ? 'new' : (start as { body: string }).body,
+    body: (payload as { body: string }).body,
+    replace: !!(opts as { replace?: boolean }).replace,
+  }));
+
+  it('is the last saved text each time', async () => {
+    const { result } = render();
+    type(result, 'mine, 1');
+    await act(() => vi.advanceTimersByTimeAsync(1500));
+    type(result, 'mine, 2');
+    await act(() => vi.advanceTimersByTimeAsync(1500));
+    expect(starts()).toEqual([
+      { from: 'mine', body: 'mine, 1', replace: false },
+      { from: 'mine, 1', body: 'mine, 2', replace: false },
+    ]);
+  });
+
+  it('is the text on its way up when that save is slow', async () => {
+    let answer: (v: 'saved') => void = () => {};
+    putNote.mockReturnValueOnce(new Promise((r) => { answer = r; }));
+    const { result } = render();
+    type(result, 'mine, 1');
+    await act(() => vi.advanceTimersByTimeAsync(1500));
+    type(result, 'mine, 2');
+    await act(() => vi.advanceTimersByTimeAsync(1500));
+    expect(starts().map((s) => s.from)).toEqual(['mine', 'mine, 1']);
+    await act(async () => { answer('saved'); });
+  });
+
+  it('stays the old one when a save could be neither sent nor stored', async () => {
+    putNote.mockRejectedValueOnce(new Error('no room'));
+    const { result } = render();
+    draft = { title: 'Plan', body: 'mine, 1' };
+    await act(async () => { await result.current.flush().catch(() => undefined); });
+    await act(async () => { await result.current.flush(); });
+    expect(starts().map((s) => [s.from, s.body])).toEqual([['mine', 'mine, 1'], ['mine', 'mine, 1']]);
+  });
+
+  it('is the server’s own text, not the editor’s tidied copy of it', async () => {
+    const { result } = render();
+    draft = { title: 'Plan', body: 'mine (tidied)' };
+    act(() => result.current.reset(draft, 'mine'));
+    type(result, 'mine (tidied) and typed');
+    await act(() => vi.advanceTimersByTimeAsync(1500));
+    expect(starts()).toEqual([{ from: 'mine', body: 'mine (tidied) and typed', replace: false }]);
+  });
+
+  it('a new title alone sends the server’s text back untouched', async () => {
+    const { result } = render();
+    draft = { title: 'Plan', body: 'mine (tidied)' };
+    act(() => result.current.reset(draft, 'mine'));
+    draft = { ...draft, title: 'Plan B' };
+    act(() => result.current.bump());
+    await act(() => vi.advanceTimersByTimeAsync(1500));
+    expect(starts()).toEqual([{ from: 'mine', body: 'mine', replace: false }]);
+  });
+
+  it('only Overwrite with Local replaces; leaving with the banner up merges', async () => {
+    const first = render();
+    type(first.result, 'mine, edited');
+    act(() => first.result.current.hold(true));
+    await act(() => first.result.current.flush({ overwrite: true }));
+    draft = { title: 'Plan', body: 'mine' };
+    const second = render();
+    type(second.result, 'mine, edited');
+    act(() => second.result.current.hold(true));
+    second.unmount();
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(starts().map((s) => s.replace)).toEqual([true, false]);
+  });
+});

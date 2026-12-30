@@ -1,8 +1,13 @@
 import type { JournalWriteEntry, OutboxEntry, Refusal } from '../lib/outbox';
-import { mergeJournalWrite, mergeNoteWrite } from '../lib/outboxMerge';
+import { attemptNote, mergeJournalWrite, mergeNoteWrite, refuseNote, settleNote } from '../lib/outboxMerge';
 
 export const notes = new Map<string, OutboxEntry>();
 export const days = new Map<string, JournalWriteEntry>();
+
+function apply(id: string, next: OutboxEntry | null | undefined) {
+  if (next === null) notes.delete(id);
+  else if (next) notes.set(id, next);
+}
 
 export const memoryOutbox = {
   queueWrite: async (entry: OutboxEntry) => {
@@ -13,14 +18,14 @@ export const memoryOutbox = {
   pendingWrite: async (id: string) => notes.get(id),
   pendingWrites: async () => [...notes.values()].sort((a, b) => a.queuedAt.localeCompare(b.queuedAt)),
   settleWrite: async (id: string, rev: string | undefined, updated?: string) => {
-    const now = notes.get(id);
-    if (!now) return;
-    if (now.rev === rev) notes.delete(id);
-    else if (updated) notes.set(id, { ...now, base: updated });
+    apply(id, settleNote(notes.get(id), rev, updated));
   },
   refuseWrite: async (id: string, rev: string | undefined, refused: Refusal) => {
-    const now = notes.get(id);
-    if (now && now.rev === rev) notes.set(id, { ...now, refused });
+    apply(id, refuseNote(notes.get(id), rev, refused));
+  },
+  attemptWrite: async (id: string) => {
+    apply(id, attemptNote(notes.get(id)));
+    return notes.get(id);
   },
   retryWrite: async (id: string) => {
     const now = notes.get(id);

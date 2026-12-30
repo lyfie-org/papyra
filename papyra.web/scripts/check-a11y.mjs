@@ -94,7 +94,46 @@ const turnJournalOff = async (page) => {
   await page.getByText('Writing prompts').waitFor({ state: 'detached' });
 };
 
+const answerNoteSaves = (page, status, body) => page.evaluate(({ status, body }) => {
+  const real = window.fetch.bind(window);
+  window.fetch = (input, init) => (typeof input === 'string' && /^\/api\/notes\/[^/]+$/.test(input) && init?.method === 'PUT'
+    ? Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }))
+    : real(input, init));
+}, { status, body });
+
+const saveOneEdit = async (page, status, body) => {
+  await openNote(page, 'quarterly-review');
+  await answerNoteSaves(page, status, body);
+  await page.locator('.luthor-content-editable').click();
+  await page.keyboard.type(' More.');
+};
+
+const refuseOneEdit = async (page) => {
+  await saveOneEdit(page, 413, { error: 'Too large.' });
+  await page.getByRole('button', { name: 'See why' }).waitFor();
+};
+
 const FLOWS = [
+  { name: 'an edit the server refused', run: async (page) => {
+    await refuseOneEdit(page);
+    await page.getByRole('button', { name: 'See why' }).click();
+    await page.locator('.unsent__item').waitFor();
+    await page.waitForTimeout(300);
+  } },
+  { name: 'signing out with unsent edits', run: async (page) => {
+    await refuseOneEdit(page);
+    await page.locator('.note-editor').getByRole('button', { name: 'Close', exact: true }).click();
+    await page.locator('.note-editor').waitFor({ state: 'detached' });
+    await page.locator('header [aria-haspopup="menu"]').last().evaluate((el) => el.click());
+    await page.getByRole('menuitem', { name: 'Log out' }).click();
+    await page.getByRole('alertdialog').waitFor();
+    await page.waitForTimeout(300);
+  } },
+  { name: 'a merge notice and its versions', run: async (page) => {
+    await saveOneEdit(page, 200, { outcome: 'merged' });
+    await page.getByRole('button', { name: 'View versions' }).waitFor();
+    await page.waitForTimeout(300);
+  } },
   { name: 'notes grid', run: async (page) => {
     await page.goto(`${ORIGIN}/demo/`);
     await page.locator('.note-card').first().waitFor();

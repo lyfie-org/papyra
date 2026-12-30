@@ -9,7 +9,7 @@ export function useTodoWrite() {
     await putNote(note.id, {
       title: note.title, tags: note.tags, color: note.color,
       pinned: note.pinned, archived: note.archived, kind: 'todo', body,
-    }, note.updated);
+    }, note);
     void queryClient.invalidateQueries({ queryKey: ['notes'] });
   }, [queryClient]);
 }

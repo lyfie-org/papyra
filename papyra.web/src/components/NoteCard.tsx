@@ -78,7 +78,7 @@ function NoteCard({ note, variant = 'active', conflictId, conflictCount, onResol
       title: note.title, tags: note.tags, color: note.color,
       pinned: note.pinned, archived: note.archived, kind: note.kind, body: note.body,
       ...patch,
-    }, note.updated);
+    }, note);
     invalidate();
   }
 

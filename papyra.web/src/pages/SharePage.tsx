@@ -56,7 +56,7 @@ export default function SharePage() {
     const outcome = await putNote(id, {
       title: title.trim(), tags: [collection.trim() || INBOX, ...tagList], color: null,
       pinned: false, archived: false, kind: 'note', body,
-    });
+    }, 'new');
     if (outcome === 'refused') {
       await discardUnsent('note', id);
       setError(t('share.failed'));
