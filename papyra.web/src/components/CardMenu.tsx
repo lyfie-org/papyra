@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Archive, Copy, Download, Link2, Lock, LockOpen, MoreHorizontal, Pin, PinOff, Share2, Trash2 } from 'lucide-react';
 import type { Note } from '../types/note';
 import { putNote } from '../lib/notesApi';
+import { stateOf } from '../lib/outboxMerge';
 import { uuid } from '../lib/uuid';
 import { patchNoteInCache } from '../lib/notesCache';
 import { vaultFetch } from '../lib/vault';
@@ -48,7 +49,7 @@ export default function CardMenu({ note, onShare, onArchive, onDelete, triggerCl
     await putNote(note.id, {
       title: note.title, tags: note.tags, color: note.color, pinned,
       archived: note.archived, kind: note.kind, body: note.body,
-    }, note.updated);
+    }, note);
     void queryClient.invalidateQueries({ queryKey: ['notes'] });
   }
 
@@ -64,6 +65,7 @@ export default function CardMenu({ note, onShare, onArchive, onDelete, triggerCl
         body: JSON.stringify({
           title: note.title, tags: note.tags, color: note.color, pinned: note.pinned,
           archived: note.archived, kind: note.kind, body: note.secure ? '' : note.body, secure: next,
+          ...(note.secure ? {} : { base: stateOf(note) }),
         }),
       });
     } catch {
@@ -91,7 +93,7 @@ export default function CardMenu({ note, onShare, onArchive, onDelete, triggerCl
     await putNote(uuid(), {
       title: title ? `${note.title} copy` : '',
       tags: note.tags, color: note.color, pinned: false, archived: false, kind: note.kind, body: note.body,
-    });
+    }, 'new');
     void queryClient.invalidateQueries({ queryKey: ['notes'] });
     toast('Copy made.');
   }

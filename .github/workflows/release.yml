@@ -59,6 +59,9 @@ jobs:
           echo "tag=v$NEW"        >> "$GITHUB_OUTPUT"
           echo "Releasing $CURRENT → $NEW"
 
+      - name: Release notes show what is new
+        run: bash .github/scripts/check-release-notes.sh "${{ steps.ver.outputs.tag }}" "${{ github.event.inputs.bump }}"
+
       - name: Set up QEMU
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 

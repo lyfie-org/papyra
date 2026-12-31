@@ -102,6 +102,19 @@ public sealed class JournalEndpointsTests
     });
 
     [Fact]
+    public Task ADayWrittenWithoutKnowingTheOther_KeepsTheOtherInHistory() => WithAppAsync(async app =>
+    {
+        await PutDay(app.Client, app.Today, new { body = "one" });
+        await PutDay(app.Client, app.Today, new { body = "from the laptop" });
+        await PutDay(app.Client, app.Today, new { body = "from the phone, offline since morning" });
+        var kept = await app.Client.GetFromJsonAsync<JsonElement>($"/api/notes/journal-{app.Today}/snapshots");
+        var texts = new List<string>();
+        foreach (var version in kept.EnumerateArray())
+            texts.Add(await app.Client.GetStringAsync($"/api/notes/journal-{app.Today}/snapshots/{version.GetProperty("id").GetString()}"));
+        Assert.Contains(texts, t => t.Contains("from the laptop"));
+    });
+
+    [Fact]
     public Task TheFirstRealWrite_CreatesTheDatedFile() => WithAppAsync(async app =>
     {
         var res = await PutDay(app.Client, app.Today, new { body = "Walked home in the rain.", mood = 4, tags = new[] { "grateful" } });

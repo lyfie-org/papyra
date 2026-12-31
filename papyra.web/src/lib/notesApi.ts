@@ -6,22 +6,19 @@
 
 import type { Note } from '../types/note';
 import {
-  pendingWrite, pendingWrites, queueWrite, removeWrite, type NoteWritePayload, type OutboxEntry,
+  attemptWrite, pendingWrite, pendingWrites, queueWrite, refuseWrite, settleWrite, writtenElsewhere,
+  type NoteState, type NoteWritePayload, type OutboxEntry, type Refusal,
 } from './outbox';
-import { refreshPending, setSync, getSyncState } from './syncStatus';
+import { mergeNoteWrite, refuseNote, settleNote, stateOf } from './outboxMerge';
+import { inTurn } from './inTurn';
+import { queueOwner } from './queueOwner';
+import { currentAccount, judge, REPLAY_TIMEOUT_MS, SAVE_TIMEOUT_MS, type Verdict } from './saveVerdict';
+import { refreshPending, setSync, getSyncState, type MergeKind } from './syncStatus';
 import { fetchWithProgress } from './progress';
+import { uuid } from './uuid';
 
-export type SaveOutcome = 'saved' | 'queued';
-
-/**
- * Statuses where replaying the same write again could never work, so the entry
- * is dropped instead of blocking the queue forever. Everything else — 401/403
- * (session expired while offline), 429, 5xx — keeps the write queued.
- */
-const DISCARDABLE = new Set([400, 404, 410, 413, 422]);
-
-/** How long a save waits on the network before falling back to the outbox. */
-const SAVE_TIMEOUT_MS = 8_000;
+/** `refused`: the server would not take it, so it is kept here for the person to look at. */
+export type SaveOutcome = 'saved' | 'queued' | 'refused';
 
 /** A failed fetch (TypeError) or a gateway-class status means "can't reach the API". */
 function isOffline(res?: Response): boolean {
@@ -53,99 +50,205 @@ function writeHeaders(collab: boolean, forceSnapshot = false): Record<string, st
   return headers;
 }
 
-/**
- * A body write that lost to a live room (409 `collab_active`) can never win by
- * repeating: the room owns the body and already holds everyone's edits (a live
- * editor's are also in its own IndexedDB). Send it again as metadata-only so
- * the title, tags and colour still land, and let the body go.
- */
-async function retryMetadataOnly(
-  id: string, payload: NoteWritePayload, res: Response, signal?: AbortSignal,
-): Promise<Response | null> {
-  if (res.status !== 409) return null;
-  const code = ((await res.clone().json().catch(() => null)) as { code?: string } | null)?.code;
-  if (code !== 'collab_active') return null;
-  return fetch(`/api/notes/${encodeURIComponent(id)}`, {
+export type EditStart = (NoteState & { updated?: string; secure?: boolean; trashed?: boolean }) | 'new';
+
+function withStart({ payload, from, created }: OutboxEntry): NoteWritePayload & { base?: NoteState } {
+  const base = created ? stateOf(payload) : from;
+  return base ? { ...payload, base } : payload;
+}
+
+async function put(entry: OutboxEntry, forceSnapshot: boolean, detailsOnly: boolean, signal: AbortSignal): Promise<Response> {
+  return fetch(`/api/notes/${encodeURIComponent(entry.id)}`, {
     method: 'PUT',
-    headers: writeHeaders(true),
-    body: JSON.stringify(payload),
+    headers: writeHeaders(detailsOnly, forceSnapshot),
+    body: JSON.stringify(withStart(entry)),
     signal,
   });
 }
 
+async function openLive(res: Response): Promise<boolean> {
+  if (res.status !== 409) return false;
+  const code = ((await res.clone().json().catch(() => null)) as { code?: string } | null)?.code;
+  return code === 'collab_active';
+}
+
+interface Sent { verdict: Verdict; updated?: string; kept?: boolean; what?: MergeKind; note?: Note }
+
+function whatHappened(entry: OutboxEntry, answer: { outcome?: string; trashed?: boolean }): MergeKind | undefined {
+  if (entry.from && answer.trashed && !entry.trashed) return 'trashed';
+  if (answer.outcome === 'merged' || answer.outcome === 'kept_both') return answer.outcome;
+  return answer.outcome === 'restored' && !entry.created ? 'restored' : undefined;
+}
+
+async function send(entry: OutboxEntry, forceSnapshot: boolean, timeout: number): Promise<Sent> {
+  try {
+    let res = await put(entry, forceSnapshot, !!entry.collab, AbortSignal.timeout(timeout));
+    let kept = false;
+    if (entry.from && await openLive(res)) res = await put(entry, forceSnapshot, !!entry.collab, AbortSignal.timeout(timeout));
+    if (!entry.collab && await openLive(res)) {
+      const version = await keepDraftVersion(entry.id, { title: entry.payload.title, body: entry.payload.body })
+        .catch(() => undefined);
+      if (version === undefined) return { verdict: { kind: 'later' } };
+      kept = version !== null;
+      res = await put(entry, false, true, AbortSignal.timeout(timeout));
+    }
+    const verdict = await judge(res);
+    if (verdict.kind !== 'saved') return { verdict };
+    const answer = ((await res.json().catch(() => null)) ?? {}) as Partial<Note> & { outcome?: string };
+    const { outcome: _outcome, ...note } = answer;
+    void _outcome;
+    return {
+      verdict, updated: answer.updated, kept, what: whatHappened(entry, answer),
+      ...(note.id && note.updated && typeof note.body === 'string' ? { note: note as Note } : {}),
+    };
+  } catch {
+    return { verdict: { kind: 'away' } };
+  }
+}
+
+function refusalOf({ status, reason }: Extract<Verdict, { kind: 'refused' }>): Refusal {
+  return { status, reason, at: new Date().toISOString() };
+}
+
+const REREADS = 3;
+interface Landed { note: Note; owner: string | null; turn: number }
+const landed = new Map<string, Landed>();
+let turn = 0;
+
+const newer = (a: Note, b: Note) => Date.parse(a.updated) > Date.parse(b.updated);
+
+function outdated(notes: Note[], since: number): boolean {
+  const listed = new Map(notes.map((n) => [n.id, n]));
+  return [...landed.values()].some(({ note, turn: at }) => {
+    const shown = listed.get(note.id);
+    return at > since && (!shown || newer(note, shown));
+  });
+}
+
+function withLanded(notes: Note[]): Note[] {
+  const owner = queueOwner();
+  return notes.map((shown) => {
+    const saved = landed.get(shown.id);
+    if (!saved || saved.owner !== owner || !newer(saved.note, shown)) return shown;
+    return saved.note.secure ? { ...shown, updated: saved.note.updated } : { ...shown, ...saved.note };
+  });
+}
+
+async function finish(entry: OutboxEntry, sent: Sent): Promise<void> {
+  const { verdict } = sent;
+  if (verdict.kind === 'saved') {
+    if (sent.note) {
+      const note = sent.note.secure || entry.locked ? { ...sent.note, secure: true, body: '' } : sent.note;
+      landed.set(entry.id, { note, owner: queueOwner(), turn: ++turn });
+    }
+    await settleWrite(entry.id, entry.rev, sent.updated).catch(() => undefined);
+    if (sent.kept) setSync({ keptInHistory: { id: entry.id, title: entry.payload.title } });
+    if (sent.what) {
+      const { merges } = getSyncState();
+      setSync({ merges: [...merges, { id: entry.id, title: entry.payload.title, what: sent.what }] });
+    }
+  } else if (verdict.kind === 'refused') {
+    await refuseWrite(entry.id, entry.rev, refusalOf(verdict));
+  }
+}
+
+async function sendInOrder(
+  first: OutboxEntry, stored: boolean, force: (entry: OutboxEntry) => boolean, timeout: number,
+): Promise<{ entry: OutboxEntry; sent: Sent }> {
+  let entry = first;
+  for (;;) {
+    const step = entry.earlier?.[0];
+    if (!step) {
+      const now = stored ? await attemptWrite(entry.id).catch(() => undefined) : undefined;
+      if (now?.earlier?.length) { entry = now; continue; }
+      entry = now ?? entry;
+      const sent = await send(entry, force(entry), timeout);
+      await finish(entry, sent);
+      return { entry, sent };
+    }
+    const one: OutboxEntry = {
+      id: entry.id, queuedAt: entry.queuedAt, base: entry.base, forceSnapshot: entry.forceSnapshot, ...step,
+    };
+    const sent = await send(one, force(one), timeout);
+    const { verdict } = sent;
+    const refused = verdict.kind === 'refused' ? refusalOf(verdict) : undefined;
+    await finish(one, sent);
+    if (verdict.kind !== 'saved' && !(refused && !step.aside)) return { entry: one, sent };
+    const next = refused ? refuseNote(entry, step.rev, refused) : settleNote(entry, step.rev, sent.updated);
+    const after = next ?? { ...entry, earlier: undefined };
+    const waiting = stored ? await pendingWrite(entry.id).catch(() => undefined) : undefined;
+    entry = waiting && waiting.earlier?.[0]?.rev !== step.rev ? waiting : after;
+  }
+}
+
 /**
- * Persist a note. Returns 'saved' when the API took it, 'queued' when it was
- * parked in the outbox. Throws only for real API rejections (401/403/413/…),
- * which are the caller's problem, not the network's.
+ * Persist a note. The edit is on this device before the request leaves, and
+ * goes from here only once the server has that exact edit. Throws only when it
+ * could be neither sent nor stored.
  */
 export async function putNote(
   id: string,
   payload: NoteWritePayload,
-  base?: string,
+  start?: EditStart,
   /**
    * `collab`: sent from a live editor — metadata only, the room owns the body.
    * `forceSnapshot`: replacing a revision the editor never adopted (see SNAPSHOT_HEADER).
+   * `locked`: a locked note's text, which is stored here only if it can't be sent.
    */
-  opts?: { collab?: boolean; forceSnapshot?: boolean },
+  opts?: { collab?: boolean; forceSnapshot?: boolean; locked?: boolean },
 ): Promise<SaveOutcome> {
-  const collab = !!opts?.collab;
-  const forceSnapshot = !!opts?.forceSnapshot;
-  const park = async (): Promise<SaveOutcome> => {
-    // A later write to the same note replaces the queued one, but must not drop
-    // its promise to archive the revision it was going to overwrite.
-    const prior = await pendingWrite(id).catch(() => undefined);
-    const sticky = forceSnapshot || !!prior?.forceSnapshot;
-    await queueWrite({
-      id, payload, base: prior ? prior.base : base, queuedAt: new Date().toISOString(),
-      ...(collab ? { collab } : {}), ...(sticky ? { forceSnapshot: true } : {}),
-    });
-    await refreshPending();
-    setSync({ online: false });
-    return 'queued';
+  const known = start && start !== 'new' ? start : undefined;
+  const locked = !!opts?.locked || !!known?.secure;
+  const entry: OutboxEntry = {
+    id, payload, base: known?.updated, queuedAt: new Date().toISOString(), rev: uuid(),
+    ...(known && !locked ? { from: stateOf(known) } : {}),
+    ...(start === 'new' ? { created: true } : {}),
+    ...(known?.trashed ? { trashed: true } : {}),
+    ...(known?.secure && !opts?.locked && payload.body === '' ? { withheld: true } : {}),
+    ...(opts?.collab ? { collab: true } : {}),
+    ...(opts?.forceSnapshot ? { forceSnapshot: true } : {}),
+    ...(opts?.locked ? { locked: true } : {}),
+  };
+  let stored = !entry.locked && await queueWrite(entry).then(() => true, () => false);
+
+  const store = async () => {
+    if (stored) return;
+    await queueWrite(entry);
+    stored = true;
   };
 
   // Don't make the user watch "Saving…" spin against a server we already know is
   // down — a refused connection can take seconds to fail. The hub tells us the
   // moment the API dies, so park straight away and let the engine replay.
-  if (!navigator.onLine || !getSyncState().online) return park();
-
-  let res: Response;
-  try {
-    res = await fetch(`/api/notes/${encodeURIComponent(id)}`, {
-      method: 'PUT',
-      headers: writeHeaders(collab, forceSnapshot),
-      body: JSON.stringify(payload),
-      // A hung server must not hold a save open forever; the outbox is right there.
-      signal: AbortSignal.timeout(SAVE_TIMEOUT_MS),
-    });
-  } catch {
-    return park(); // network layer refused — treat as offline, never lose the edit
+  if (!navigator.onLine || !getSyncState().online) {
+    await store();
+    await refreshPending();
+    setSync({ online: false });
+    return 'queued';
   }
 
-  if (res.status === 409) {
-    try {
-      res = (await retryMetadataOnly(id, payload, res, AbortSignal.timeout(SAVE_TIMEOUT_MS))) ?? res;
-    } catch {
-      return park();
+  return inTurn(id, async () => {
+    const waiting = await pendingWrite(id).catch(() => undefined);
+    if (stored && !waiting) return 'saved';
+    const { entry: sending, sent } = stored && waiting
+      ? await sendInOrder(waiting, true, (e) => !!e.forceSnapshot, SAVE_TIMEOUT_MS)
+      : await sendUnstored(mergeNoteWrite(waiting, entry), waiting?.rev);
+
+    if (sent.verdict.kind === 'saved') {
+      await refreshPending();
+      if (!getSyncState().online) setSync({ online: true });
+      return 'saved';
     }
-  }
-
-  if (!res.ok) {
-    // Unreachable API, expired session, rate limit, server error: park it. The
-    // edit is the user's, and none of those are reasons to throw it away.
-    if (isOffline(res) || !DISCARDABLE.has(res.status)) {
-      if (res.status === 401 || res.status === 403) setSync({ authRequired: true });
-      return park();
+    if (!stored) {
+      await store();
+      await finish(sending, sent);
     }
-    throw new Error(`PUT /api/notes/${id} failed: ${res.status}`);
-  }
-
-  // A successful write means we're back: drop any stale queued copy of this note
-  // so the replay can't later overwrite what we just sent.
-  await removeWrite(id);
-  await refreshPending();
-  if (!getSyncState().online) setSync({ online: true });
-  return 'saved';
+    await refreshPending();
+    if (sent.verdict.kind === 'refused') return 'refused';
+    if (sent.verdict.kind === 'signedOut') setSync({ authRequired: true });
+    setSync({ online: false });
+    return 'queued';
+  });
 }
 
 /**
@@ -166,9 +269,40 @@ export async function keepDraftVersion(id: string, draft: { title: string; body:
   return ((await res.json()) as { id: string | null }).id;
 }
 
+async function sendUnstored(entry: OutboxEntry, waitingRev: string | undefined): Promise<{ entry: OutboxEntry; sent: Sent }> {
+  if (entry.earlier?.length) return sendInOrder(entry, false, (e) => !!e.forceSnapshot, SAVE_TIMEOUT_MS);
+  const sent = await send(entry, !!entry.forceSnapshot, SAVE_TIMEOUT_MS);
+  if (sent.verdict.kind === 'saved') await finish({ ...entry, rev: waitingRev }, sent);
+  return { entry, sent };
+}
+
+const editsIn = (entry: OutboxEntry) => [entry.rev, ...(entry.earlier ?? []).map((step) => step.rev)];
+
+function leftElsewhere(before: OutboxEntry[], now: OutboxEntry[], since: number): boolean {
+  const waiting = new Set(now.flatMap(editsIn));
+  return before.some((entry) => !((landed.get(entry.id)?.turn ?? 0) > since) && editsIn(entry).some((rev) => !waiting.has(rev)));
+}
+
 /** Server snapshot with queued local edits laid over the top. */
 export async function fetchNotesMerged(previous?: Note[]): Promise<Note[]> {
+  let before = await pendingWrites().catch(() => []);
+  for (let read = 1; ; read++) {
+    const since = turn;
+    const { notes, live } = await readNotes(previous);
+    const queued = await pendingWrites().catch(() => []);
+    if (live && read < REREADS && (outdated(notes, since) || leftElsewhere(before, queued, since))) {
+      before = queued;
+      continue;
+    }
+    const shown = mergeQueued(withLanded(notes), queued);
+    if (live) for (const [id, { turn: at }] of landed) if (at <= since) landed.delete(id);
+    return shown;
+  }
+}
+
+async function readNotes(previous?: Note[]): Promise<{ notes: Note[]; live: boolean }> {
   let notes: Note[];
+  let live = false;
   let res: Response | undefined;
   try {
     res = await fetchWithProgress('/api/notes');
@@ -176,7 +310,8 @@ export async function fetchNotesMerged(previous?: Note[]): Promise<Note[]> {
     notes = await res.json();
     // The service worker tags a cached replay, so a 200 that never touched the
     // network doesn't get mistaken for a healthy connection.
-    setSync({ online: res.headers.get('X-Papyra-Cache') !== 'hit' });
+    live = res.headers.get('X-Papyra-Cache') !== 'hit';
+    setSync({ online: live });
   } catch (err) {
     // Offline: the service worker replays the last good /api/notes response, so
     // this only really fails on a cold first-ever load with no cache.
@@ -184,9 +319,7 @@ export async function fetchNotesMerged(previous?: Note[]): Promise<Note[]> {
     if (!previous || !isOffline(res)) throw err;
     notes = previous;
   }
-
-  const queued = await pendingWrites();
-  return mergeQueued(notes, queued);
+  return { notes, live };
 }
 
 /**
@@ -225,82 +358,56 @@ export function mergeQueued(notes: Note[], queued: OutboxEntry[]): Note[] {
  * newer server revision, but that revision is archived first — the write asks
  * for it (SNAPSHOT_HEADER) past the API's snapshot throttle, which would
  * otherwise fold it away — so the overwritten text stays recoverable, and we
- * surface which notes that happened to.
+ * surface which notes that happened to. An edit the server refuses stays, and
+ * never holds up the ones behind it.
  */
 export async function flushOutbox(): Promise<{ synced: number; conflicts: string[] }> {
-  const queued = await pendingWrites();
+  const conflicts: string[] = [];
+  let synced = 0;
+  const queued = (await pendingWrites().catch(() => [])).filter((e) => !e.refused && !writtenElsewhere(e));
   if (queued.length === 0) {
     await refreshPending();
-    return { synced: 0, conflicts: [] };
+    return { synced, conflicts };
   }
 
+  const stop = async (kind: Verdict['kind']) => {
+    setSync(kind === 'signedOut' ? { syncing: false, authRequired: true } : { syncing: false, online: false });
+    await refreshPending();
+    return { synced, conflicts };
+  };
+
   setSync({ syncing: true });
+  const account = await currentAccount();
+  if (account === 'other') {
+    setSync({ syncing: false });
+    return { synced, conflicts };
+  }
+  if (account !== 'same') return stop(account);
+
   // One snapshot of the server state is enough to spot revisions that moved on
   // while we were away.
   let serverById = new Map<string, Note>();
-  try {
+  if (queued.some((e) => !e.from && !e.created)) try {
     const res = await fetch('/api/notes');
-    if (res.ok) serverById = new Map(((await res.json()) as Note[]).map((n) => [n.id, n]));
+    const verdict = await judge(res);
+    if (verdict.kind !== 'saved') return await stop(verdict.kind);
+    serverById = new Map(((await res.json()) as Note[]).map((n) => [n.id, n]));
   } catch {
-    setSync({ syncing: false, online: false });
-    return { synced: 0, conflicts: [] };
+    return stop('away');
   }
 
-  const conflicts: string[] = [];
-  let synced = 0;
-
-  for (const entry of queued) {
-    const server = serverById.get(entry.id);
-    const movedOn = !!(server && entry.base && server.updated > entry.base);
-    let res: Response;
-    try {
-      res = await fetch(`/api/notes/${encodeURIComponent(entry.id)}`, {
-        method: 'PUT',
-        headers: writeHeaders(!!entry.collab, !!entry.forceSnapshot || movedOn),
-        body: JSON.stringify(entry.payload),
-      });
-    } catch {
-      setSync({ syncing: false, online: false });
-      await refreshPending();
-      return { synced, conflicts }; // still offline — keep the rest queued
-    }
-    if (res.status === 409 && !entry.collab) {
-      // The note went live while this edit sat in the queue: its metadata
-      // still applies, its body is the room's now (and worth telling the user).
-      try {
-        const retried = await retryMetadataOnly(entry.id, entry.payload, res);
-        if (retried) {
-          res = retried;
-          if (res.ok && !movedOn) conflicts.push(entry.payload.title || entry.id);
-        }
-      } catch {
-        setSync({ syncing: false, online: false });
-        await refreshPending();
-        return { synced, conflicts };
-      }
-    }
-    if (!res.ok) {
-      if (isOffline(res)) {
-        setSync({ syncing: false, online: false });
-        await refreshPending();
-        return { synced, conflicts };
-      }
-      // Anything that could succeed later KEEPS the entry — losing a user's
-      // offline writing is the one unforgivable failure here. A restarted server
-      // (session expired → 401) or a transient 5xx must not eat the queue.
-      if (!DISCARDABLE.has(res.status)) {
-        setSync({ syncing: false, authRequired: res.status === 401 || res.status === 403 });
-        await refreshPending();
-        return { synced, conflicts };
-      }
-      // Genuinely unwritable (note gone, payload rejected): drop it rather than
-      // wedging every later write behind one that can never succeed.
-      await removeWrite(entry.id);
-      continue;
-    }
-    await removeWrite(entry.id);
-    synced += 1;
-    if (movedOn) conflicts.push(entry.payload.title || entry.id);
+  for (const { id } of queued) {
+    const outcome = await inTurn(id, async (): Promise<Verdict['kind'] | 'skipped'> => {
+      const entry = await pendingWrite(id);
+      if (!entry || entry.refused) return 'skipped';
+      const server = serverById.get(id);
+      const movedOn = !!(server && !entry.from && entry.base && server.updated > entry.base);
+      const { sent } = await sendInOrder(entry, true, (e) => !!e.forceSnapshot || (e.from ? !e.collab : movedOn), REPLAY_TIMEOUT_MS);
+      if (sent.verdict.kind === 'saved' && (movedOn || sent.kept)) conflicts.push(entry.payload.title || id);
+      return sent.verdict.kind;
+    });
+    if (outcome === 'saved') synced += 1;
+    if (outcome === 'away' || outcome === 'signedOut') return stop(outcome);
   }
 
   const pending = await refreshPending();

@@ -48,6 +48,12 @@ public static class LiveAgentEdits
         etag = ETag(currentBody),
     }, statusCode: StatusCodes.Status412PreconditionFailed);
 
+    public static IResult StaleLocked() => Results.Json(new
+    {
+        error = "The note changed since you read it. Open the vault to read it again.",
+        code = "stale",
+    }, statusCode: StatusCodes.Status412PreconditionFailed);
+
     /// <summary>Who the room's presence and history should show for this caller.</summary>
     public static async Task<CollabAgent> AgentAsync(ClaimsPrincipal user, AppDbContext db, CancellationToken ct)
     {

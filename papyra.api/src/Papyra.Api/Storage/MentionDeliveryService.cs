@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Channels;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+using Papyra.Api.Collab;
 using Papyra.Api.Data;
 using Papyra.Api.Hubs;
 using Papyra.Api.Models;
@@ -137,6 +138,7 @@ public sealed partial class MentionDeliveryService : BackgroundService
     private readonly MarkdownStorageService _storage;
     private readonly VaultObserverOptions _vault;
     private readonly WriteRing _writeRing;
+    private readonly NoteWriteLocks _writeLocks;
     private readonly VaultState _state;
     private readonly IHubContext<NotesHub> _hub;
     private readonly EmailSender _email;
@@ -147,6 +149,7 @@ public sealed partial class MentionDeliveryService : BackgroundService
         MarkdownStorageService storage,
         VaultObserverOptions vault,
         WriteRing writeRing,
+        NoteWriteLocks writeLocks,
         VaultState state,
         IHubContext<NotesHub> hub,
         EmailSender email,
@@ -156,6 +159,7 @@ public sealed partial class MentionDeliveryService : BackgroundService
         _storage = storage;
         _vault = vault;
         _writeRing = writeRing;
+        _writeLocks = writeLocks;
         _state = state;
         _hub = hub;
         _email = email;
@@ -300,6 +304,7 @@ public sealed partial class MentionDeliveryService : BackgroundService
         var notesDir = _vault.UserNotesDir(recipientId);
         Directory.CreateDirectory(notesDir);
         var path = PathGuard.ResolveAndVerify(notesDir, $"{InboxNoteId}.md");
+        using var writeLock = await _writeLocks.AcquireAsync(recipientId, InboxNoteId, ct);
 
         var existing = File.Exists(path) ? await _storage.ReadAsync(path, ct) : null;
         // An anchored block gets a live transclusion, which resolves only while

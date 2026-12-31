@@ -5,6 +5,7 @@ import BusyButton from '../components/BusyButton';
 import { readShared } from '../lib/sharedContent';
 import { clearResume } from '../lib/resumeAfterSignIn';
 import { putNote } from '../lib/notesApi';
+import { discardUnsent } from '../lib/unsent';
 import { uuid } from '../lib/uuid';
 import { useT } from '../i18n/store';
 import './SharePage.css';
@@ -52,10 +53,15 @@ export default function SharePage() {
   async function saveNote() {
     const id = uuid();
     const body = [note.trim(), shared.text].filter(Boolean).join('\n\n');
-    await putNote(id, {
+    const outcome = await putNote(id, {
       title: title.trim(), tags: [collection.trim() || INBOX, ...tagList], color: null,
       pinned: false, archived: false, kind: 'note', body,
-    });
+    }, 'new');
+    if (outcome === 'refused') {
+      await discardUnsent('note', id);
+      setError(t('share.failed'));
+      return;
+    }
     setSaved({ id, created: true });
   }
 

@@ -392,9 +392,10 @@ public sealed class CaptureRouter(
     private async Task<CaptureReply> UndoNoteAsync(Sender sender, CaptureEntry entry, CancellationToken ct)
     {
         var id = entry.NoteId ?? string.Empty;
-        if (state.PathFor(sender.Uid, id) is not { } path) return new CaptureReply(CaptureCopy.Changed);
+        if (state.PathFor(sender.Uid, id) is null) return new CaptureReply(CaptureCopy.Changed);
         await collab.CloseAsync(sender.Uid, id, flush: true, ct);
         using var writeLock = await writeLocks.AcquireAsync(sender.Uid, id, ct);
+        if (state.PathFor(sender.Uid, id) is not { } path) return new CaptureReply(CaptureCopy.Changed);
         var note = await storage.ReadAsync(path, ct);
         if (note is null || note.Secure || note.Trashed || note.Body.Trim() != entry.Added.Trim()) return new CaptureReply(CaptureCopy.Changed);
 

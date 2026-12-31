@@ -119,9 +119,9 @@ describe('JournalAside: embedding a to-do', () => {
   it('ticks a due item in place', async () => {
     const puts: string[] = [];
     setSync({ online: true });
-    vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       if (init?.method === 'PUT') puts.push(JSON.parse(String(init.body)).body);
-      return new Response('{}', { status: 200 });
+      return new Response(url === '/api/notes' ? '[]' : '{}', { status: 200 });
     }));
     setup();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Mark done: rent' }));

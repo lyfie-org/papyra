@@ -5,11 +5,19 @@
 
 import { countWrites } from './outbox';
 
+export type MergeKind = 'merged' | 'kept_both' | 'restored' | 'trashed';
+export interface MergeNotice { id: string; title: string; what: MergeKind }
+
 export interface SyncState {
   /** Browser connectivity. The API being unreachable also flips this false. */
   online: boolean;
   /** Note writes waiting in the outbox. */
   pending: number;
+  /** Edits the server would not take: kept here until the person decides. */
+  attention: number;
+  /** The last note whose offline text went to its History because it was open live. */
+  keptInHistory: { id: string; title: string } | null;
+  merges: MergeNotice[];
   /** A replay is in flight. */
   syncing: boolean;
   /** ISO time the outbox last drained completely. */
@@ -31,6 +39,9 @@ export interface SyncState {
 let state: SyncState = {
   online: typeof navigator === 'undefined' ? true : navigator.onLine,
   pending: 0,
+  attention: 0,
+  keptInHistory: null,
+  merges: [],
   syncing: false,
   lastSyncedAt: null,
   conflicts: [],
@@ -54,6 +65,9 @@ export function setSync(patch: Partial<SyncState>): void {
   if (
     next.online === state.online &&
     next.pending === state.pending &&
+    next.attention === state.attention &&
+    next.keptInHistory === state.keptInHistory &&
+    next.merges === state.merges &&
     next.syncing === state.syncing &&
     next.lastSyncedAt === state.lastSyncedAt &&
     next.conflicts === state.conflicts &&
@@ -65,7 +79,7 @@ export function setSync(patch: Partial<SyncState>): void {
 
 /** Re-read the outbox depth from IndexedDB and publish it. */
 export async function refreshPending(): Promise<number> {
-  const pending = await countWrites();
-  setSync({ pending });
-  return pending;
+  const { waiting, refused } = await countWrites();
+  setSync({ pending: waiting, attention: refused });
+  return waiting;
 }

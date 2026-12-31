@@ -471,6 +471,72 @@ public sealed class CollabTests
         finally { Cleanup(factory, dir); }
     }
 
+    private static Task<HttpResponseMessage> WriteFromAsync(HttpClient client, string body, string from, bool pinned = false) =>
+        client.PutAsJsonAsync("/api/notes/n1", new
+        {
+            title = "Plan", tags = Array.Empty<string>(), pinned, archived = false, body,
+            @base = new { title = "Plan", tags = Array.Empty<string>(), pinned = false, archived = false, body = from },
+        });
+
+    [Fact]
+    public async Task AnEditWithItsBaseIsMergedIntoTheLiveRoom()
+    {
+        var (factory, dir, engine) = NewApp();
+        try
+        {
+            var owner = await OwnerAsync(factory);
+            var ownerId = await MyIdAsync(owner);
+            await WriteAsync(owner, "n1", "Day 1");
+            engine.ActiveRooms[$"{ownerId}:n1"] = true;
+
+            var details = await WriteFromAsync(owner, "Day 1", "Day 1", pinned: true);
+            Assert.Equal(HttpStatusCode.OK, details.StatusCode);
+            Assert.Empty(engine.AgentEdits);
+
+            engine.OnAgentEdit = SavesThrough(factory, ownerId, "n1", "Day 1 (typed live)\n\nDay 2");
+            var res = await WriteFromAsync(owner, "Day 1\n\nDay 2", "Day 1", pinned: true);
+            Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+            var saved = await res.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("merged", saved.GetProperty("outcome").GetString());
+            Assert.Equal("Day 1 (typed live)\n\nDay 2", saved.GetProperty("body").GetString());
+            Assert.True(saved.GetProperty("pinned").GetBoolean());
+            var edit = Assert.Single(engine.AgentEdits);
+            Assert.Equal((CollabHash.Of("Day 1"), "Day 1\n\nDay 2"), (edit.BaseHash, edit.Body));
+
+            await WriteFromAsync(owner, "Day 1\n\nDay 2", "Day 1", pinned: true);
+            Assert.Single(engine.AgentEdits);
+        }
+        finally { Cleanup(factory, dir); }
+    }
+
+    [Fact]
+    public async Task ARoomThatNoLongerKnowsTheBaseGetsTheEditMergedOntoItsOwnText()
+    {
+        var (factory, dir, engine) = NewApp();
+        try
+        {
+            var owner = await OwnerAsync(factory);
+            var ownerId = await MyIdAsync(owner);
+            await WriteAsync(owner, "n1", "Day 1\n\nDay 2");
+            engine.ActiveRooms[$"{ownerId}:n1"] = true;
+            const string room = "Day 1 (typed live)\n\nDay 2";
+            engine.OnAgentEdit = (_, hash, body, agent) => hash == CollabHash.Of(room)
+                ? SavesThrough(factory, ownerId, "n1", body)("", hash, body, agent)
+                : Task.FromResult<AgentEditOutcome?>(new AgentEditOutcome(AgentEditOutcome.Stale, room, CollabHash.Of(room), false));
+
+            var res = await WriteFromAsync(owner, "Day 1\n\nDay 2 (offline)", "Day 1\n\nDay 2");
+            Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+            var saved = await res.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("merged", saved.GetProperty("outcome").GetString());
+            Assert.Equal("Day 1 (typed live)\n\nDay 2 (offline)", saved.GetProperty("body").GetString());
+
+            engine.OnAgentEdit = (_, _, _, _) => Task.FromResult<AgentEditOutcome?>(null);
+            var away = await WriteFromAsync(owner, "later", "Day 1\n\nDay 2");
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, away.StatusCode);
+        }
+        finally { Cleanup(factory, dir); }
+    }
+
     [Fact]
     public async Task IfMatchGuardsOrdinaryWritesToo()
     {

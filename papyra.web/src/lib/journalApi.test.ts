@@ -1,18 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { JournalWriteEntry } from './outbox';
+import { days as queue, memoryOutbox } from '../test/memoryOutbox';
 
-// The outbox is IndexedDB; here it is a Map, so the queueing rules are what's tested.
-const queue = new Map<string, JournalWriteEntry>();
-vi.mock('./outbox', () => ({
-  queueJournalWrite: vi.fn(async (e: JournalWriteEntry) => {
-    const prior = queue.get(e.date);
-    queue.set(e.date, prior ? { ...e, patch: { ...prior.patch, ...e.patch }, baseHash: prior.baseHash ?? e.baseHash } : e);
-  }),
-  pendingJournalWrite: vi.fn(async (d: string) => queue.get(d)),
-  pendingJournalWrites: vi.fn(async () => [...queue.values()]),
-  removeJournalWrite: vi.fn(async (d: string) => { queue.delete(d); }),
-  countWrites: vi.fn(async () => queue.size),
-}));
+vi.mock('./outbox', () => memoryOutbox);
+vi.mock('./queueOwner', () => ({ queueOwner: () => '7' }));
 
 import { fetchEntry, flushJournalOutbox, JournalError, saveEntry } from './journalApi';
 import { setSync } from './syncStatus';
@@ -32,7 +22,8 @@ beforeEach(() => {
   queue.clear();
   setSync({ online: true, pending: 0, authRequired: false, syncing: false });
   fetchMock = vi.fn();
-  vi.stubGlobal('fetch', fetchMock);
+  vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
+    (url === '/api/auth/me' ? Promise.resolve(Response.json({ id: 7 })) : (fetchMock as unknown as typeof fetch)(url, init)));
   Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
 });
 
@@ -55,11 +46,11 @@ describe('saveEntry', () => {
     expect(fetchMock.mock.calls[0][1].headers['If-Match']).toBeUndefined();
   });
 
-  it('reports a day another device wrote first, and does not queue it', async () => {
+  it('reports a day another device wrote first, and keeps the text here until the writer chooses', async () => {
     fetchMock.mockResolvedValue(json({ code: 'stale', body: 'theirs', etag: '"zzz"' }, { status: 412 }));
     const result = await saveEntry('2026-10-25', { body: 'mine' }, { baseHash: 'abc' });
     expect(result).toEqual({ status: 'stale', body: 'theirs', etag: '"zzz"' });
-    expect(queue.size).toBe(0);
+    expect(queue.get('2026-10-25')).toMatchObject({ patch: { body: 'mine' }, refused: { status: 412 } });
   });
 
   it('parks the text when the network refuses — a disconnection never costs a keystroke', async () => {
@@ -96,13 +87,39 @@ describe('saveEntry', () => {
     setSync({ online: true });
     fetchMock.mockResolvedValueOnce(json({ error: 'in the Trash', code: 'trashed' }, { status: 409 }));
     await expect(saveEntry('2026-10-23', { body: 'z' })).rejects.toBeInstanceOf(JournalError);
-    expect(queue.has('2030-01-01')).toBe(false);
+    expect(queue.get('2030-01-01')).toMatchObject({ patch: { body: 'z' }, refused: { status: 422 } });
+    expect(queue.get('2026-10-23')?.refused).toBeUndefined();
   });
 
   it('drops a queued copy once the server has the day', async () => {
     queue.set('2026-10-25', { date: '2026-10-25', patch: { body: 'old offline' }, queuedAt: 'x' });
     fetchMock.mockResolvedValue(json(entry()));
     await saveEntry('2026-10-25', { body: 'now online' });
+    expect(queue.size).toBe(0);
+  });
+});
+
+describe('saveEntry and what was already waiting', () => {
+  it('sends a mood tapped offline along with the text typed after it', async () => {
+    queue.set('2026-10-25', { date: '2026-10-25', patch: { mood: 2 }, queuedAt: 'x', rev: 'a' });
+    fetchMock.mockResolvedValue(json(entry()));
+    await saveEntry('2026-10-25', { body: 'text' });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ mood: 2, body: 'text' });
+    expect(queue.size).toBe(0);
+  });
+
+  it('stores no copy of an unlocked day’s text while the server is there', async () => {
+    let during = true;
+    fetchMock.mockImplementation(async () => { during = queue.has('2026-10-25'); return json(entry()); });
+    await saveEntry('2026-10-25', { body: 'private' }, { unlockToken: 'token' });
+    expect(during).toBe(false);
+  });
+
+  it('names the newer revision once the writer chose their own text', async () => {
+    queue.set('2026-10-25', { date: '2026-10-25', patch: { body: 'mine' }, baseHash: 'old', queuedAt: 'x', rev: 'a', refused: { status: 412, reason: null, at: 'x' } });
+    fetchMock.mockResolvedValue(json(entry()));
+    await saveEntry('2026-10-25', { body: 'mine' }, { baseHash: '"new"', forceSnapshot: true });
+    expect(fetchMock.mock.calls[0][1].headers['If-Match']).toBe('"new"');
     expect(queue.size).toBe(0);
   });
 });
@@ -125,7 +142,44 @@ describe('fetchEntry', () => {
   });
 });
 
+describe('two tabs on one day', () => {
+  const sent = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')
+    .map(([, init]) => [JSON.parse(init.body).body, init.headers['X-Papyra-Snapshot'] ?? null]);
+  const offlineInBoth = async () => {
+    setSync({ online: false });
+    await saveEntry('2026-10-25', { body: 'read, one' }, { baseHash: 'h', from: 'read' });
+    await saveEntry('2026-10-25', { body: 'read, two' }, { baseHash: 'h', from: 'read' });
+    setSync({ online: true });
+  };
+
+  it('sends both texts, so the first is in History', async () => {
+    await offlineInBoth();
+    fetchMock.mockImplementation(async () => json(entry()));
+    expect((await flushJournalOutbox()).synced).toBe(1);
+    expect(sent().map(([body]) => body)).toEqual(['read, one', 'read, two']);
+    expect(sent()[0][1]).toBe('force');
+    expect(queue.size).toBe(0);
+  });
+
+  it('keeps both when the server goes away in between', async () => {
+    await offlineInBoth();
+    fetchMock.mockRejectedValue(new TypeError('gone'));
+    await flushJournalOutbox();
+    expect(queue.get('2026-10-25')).toMatchObject({ patch: { body: 'read, two' }, earlier: [{ body: 'read, one' }] });
+  });
+});
+
 describe('flushJournalOutbox', () => {
+  it('still asks for the replaced text to be kept when “overwrite” was chosen offline', async () => {
+    setSync({ online: false });
+    await saveEntry('2026-10-25', { body: 'mine' }, { baseHash: 'theirs', forceSnapshot: true });
+    await saveEntry('2026-10-25', { body: 'mine, more' }, { baseHash: 'theirs' });
+    setSync({ online: true });
+    fetchMock.mockResolvedValue(json(entry()));
+    expect((await flushJournalOutbox()).synced).toBe(1);
+    expect(fetchMock.mock.calls[0][1].headers['X-Papyra-Snapshot']).toBe('force');
+  });
+
   it('replays queued days oldest first and empties the queue', async () => {
     queue.set('2026-10-24', { date: '2026-10-24', patch: { body: 'a' }, queuedAt: '1' });
     queue.set('2026-10-25', { date: '2026-10-25', patch: { body: 'b' }, queuedAt: '2' });
@@ -174,11 +228,11 @@ describe('flushJournalOutbox', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1); // it stops at the first answer
   });
 
-  it('still drops a queued day the server really has no place for (a plain 404)', async () => {
+  it('keeps a queued day the server has no place for (a plain 404), for the person to decide', async () => {
     queue.set('2026-10-25', { date: '2026-10-25', patch: { body: 'b' }, queuedAt: '2' });
     fetchMock.mockResolvedValue(json({ error: 'Not found' }, { status: 404 }));
     await flushJournalOutbox();
-    expect(queue.size).toBe(0);
+    expect(queue.get('2026-10-25')).toMatchObject({ patch: { body: 'b' }, refused: { status: 404, reason: 'Not found' } });
   });
 
   it('keeps everything when the session has lapsed', async () => {

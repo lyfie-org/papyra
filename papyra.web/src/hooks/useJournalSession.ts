@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { fetchEntry, saveEntry, JournalError } from '../lib/journalApi';
+import { dropUnsentDay, fetchEntry, saveEntry, JournalError } from '../lib/journalApi';
 import { JOURNAL_KEY } from './useJournal';
 import type { JournalEntry, JournalPatch, Mood } from '../types/journal';
 
@@ -49,8 +49,11 @@ export function useJournalSession(date: string, unlockToken?: string | null) {
   const etag = useRef<string | null>(null);
   const saved = useRef('');
   const latest = useRef('');
+  const origin = useRef('');
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chain = useRef<Promise<void>>(Promise.resolve());
+  const lockedRef = useRef(false);
+  useLayoutEffect(() => { lockedRef.current = !!entry?.locked; }, [entry]);
   const held = useRef(false); // a conflict is up: nothing is written until the writer chooses
   const adoptedFor = useRef<string | null>(null);
 
@@ -62,6 +65,7 @@ export function useJournalSession(date: string, unlockToken?: string | null) {
     etag.current = loaded.etag;
     saved.current = loaded.entry.body;
     latest.current = loaded.entry.body;
+    origin.current = loaded.entry.body;
     held.current = false;
     // Adopting server state into editable local state is the point of this hook.
     setEntry(loaded.entry);
@@ -87,8 +91,10 @@ export function useJournalSession(date: string, unlockToken?: string | null) {
 
   const send = useCallback(async (patch: JournalPatch, opts?: { force?: boolean }) => {
     setStatus('saving');
+    const from = origin.current;
+    if (patch.body !== undefined) origin.current = patch.body;
     try {
-      const result = await saveEntry(date, patch, { baseHash: etag.current, forceSnapshot: opts?.force, unlockToken });
+      const result = await saveEntry(date, patch, { baseHash: etag.current, from, forceSnapshot: opts?.force, unlockToken, locked: lockedRef.current });
       if (result.status === 'queued') { setStatus('queued'); return; }
       if (result.status === 'stale') {
         held.current = true;
@@ -96,7 +102,7 @@ export function useJournalSession(date: string, unlockToken?: string | null) {
         setStatus('idle');
         return;
       }
-      etag.current = result.etag ?? etag.current;
+      if (patch.body !== undefined || result.entry.body === origin.current) etag.current = result.etag ?? etag.current;
       if (patch.body !== undefined) saved.current = patch.body;
       setEntry((was) => ({ ...(was ?? result.entry), ...result.entry, body: patch.body !== undefined ? patch.body : (was?.body ?? result.entry.body) }));
       setError(null);
@@ -150,16 +156,18 @@ export function useJournalSession(date: string, unlockToken?: string | null) {
   /** Another device wrote first: take its text (the draft stays in History as a version of its own). */
   const takeTheirs = useCallback(() => {
     if (!conflict) return;
+    void dropUnsentDay(date, origin.current);
     etag.current = conflict.etag;
     saved.current = conflict.body;
     latest.current = conflict.body;
+    origin.current = conflict.body;
     held.current = false;
     setInitialBody(conflict.body);
     setEditorKey((k) => k + 1);
     setConflict(null);
     setStatus('idle');
     refreshAround();
-  }, [conflict, refreshAround]);
+  }, [conflict, date, refreshAround]);
 
   /** …or keep what was written here; the server archives the newer text first. */
   const keepMine = useCallback(() => {
@@ -178,6 +186,7 @@ export function useJournalSession(date: string, unlockToken?: string | null) {
   const adopt = useCallback((body: string, nextEtag?: string | null, opts?: { quiet?: boolean }) => {
     saved.current = body;
     latest.current = body;
+    origin.current = body;
     if (nextEtag !== undefined) etag.current = nextEtag;
     held.current = false;
     setInitialBody(body);

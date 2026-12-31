@@ -28,6 +28,7 @@ import ServerErrorNotices from './components/ServerErrorNotices.tsx';
 import TooltipLayer from './components/TooltipLayer.tsx';
 import DocumentPreviewHost from './components/DocumentPreview.tsx';
 import { installServerErrorWatch } from './lib/errorReport.ts';
+import { installSenderMark } from './lib/liveConnection.ts';
 import { installClientErrorLog } from './lib/clientLog.ts';
 import { installSelectionGuards } from './lib/selectionGuards.ts';
 import { installResumeRefresh } from './lib/resume.ts';
@@ -37,6 +38,7 @@ import { trimAudioControls } from './lib/audioControls.ts';
 
 // Before anything fetches: a server 500 anywhere surfaces its reference.
 installServerErrorWatch();
+installSenderMark();
 // Browser crashes reach the admin's Settings → Logs (scrubbed; see clientLog).
 installClientErrorLog();
 // Selection menus: hidden mid-drag, docked above the keyboard on a phone.

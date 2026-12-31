@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   User as UserIcon, Palette, Database, Info, Camera,
@@ -43,7 +43,7 @@ import { useTheme, type ThemePreference } from '../hooks/useTheme';
 import { isValidTime } from '../lib/themeSchedule';
 import { setAlwaysShowEditorToolbar, useAlwaysShowEditorToolbar } from '../hooks/useEditorToolbar';
 import { setAskBeforeRemoving, useAskBeforeRemoving } from '../hooks/useAskBeforeRemoving';
-import { clearSessionData } from '../lib/session';
+import { useSignOut } from '../hooks/useSignOut';
 import { AI_ENABLED } from '../lib/features';
 import { useConfirm } from '../lib/confirmContext';
 import { useToast } from '../lib/toastContext';
@@ -285,8 +285,6 @@ function PhotoViewer({ name, onClose }: { name: string; onClose: () => void }) {
 // ── Profile ───────────────────────────────────────────────────────────────────
 function ProfileTab({ user }: { user: AuthUser | null }) {
   const { data: notes } = useNotes();
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const [photoMsg, setPhotoMsg] = useState<string | null>(null);
@@ -338,15 +336,11 @@ function ProfileTab({ user }: { user: AuthUser | null }) {
   }
 
 
-  async function logout() {
-    await fetch('/api/auth/logout', { method: 'POST' });
-    await clearSessionData(queryClient);
-    queryClient.setQueryData(['auth'], { state: 'login', user: null });
-    navigate('/login', { replace: true });
-  }
+  const { signOut, signOutDialog } = useSignOut();
 
   return (
     <div className="settings__panel">
+      {signOutDialog}
       <section className="profile-hero" aria-label="Your profile">
         <div className="profile-hero__photo-wrap" ref={photoMenuRef}>
           <button
@@ -410,7 +404,7 @@ function ProfileTab({ user }: { user: AuthUser | null }) {
         </div>
         {/* Up here, apart from every form below: a stray click near "Update
             password" used to land on it and end the session. */}
-        <BusyButton type="button" className="profile-hero__signout" onClick={() => logout()} busyLabel="Signing out…">
+        <BusyButton type="button" className="profile-hero__signout" onClick={() => signOut()} busyLabel="Signing out…">
           <LogOut size={15} /> Sign out
         </BusyButton>
       </section>

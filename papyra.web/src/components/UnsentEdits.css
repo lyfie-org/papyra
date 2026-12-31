@@ -1,0 +1,59 @@
+.unsent {
+  position: fixed;
+  inset: 0;
+  z-index: 170;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  background: color-mix(in srgb, var(--scrim) 55%, transparent);
+}
+
+.unsent__card {
+  width: min(34rem, 100%);
+  max-height: 85vh;
+  overflow-y: auto;
+  padding: var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  font-family: var(--sans);
+  color: var(--text);
+}
+
+.unsent__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.unsent__title { margin: 0; font: 400 var(--fs-lg) / 1.25 var(--heading); color: var(--text-h); }
+.unsent__close {
+  display: inline-grid;
+  place-items: center;
+  padding: var(--space-1);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.unsent__close:hover { background: color-mix(in srgb, var(--text) 12%, transparent); }
+.unsent__lede { margin: var(--space-2) 0 var(--space-4); font-size: var(--fs-sm); line-height: 1.6; }
+
+.unsent__list { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+.unsent__item { padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.unsent__item--refused { border-color: var(--warn-border); }
+.unsent__name { margin: 0; font-weight: 500; color: var(--text-h); overflow-wrap: anywhere; }
+.unsent__why { margin: var(--space-1) 0 0; font-size: var(--fs-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.unsent__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
+
+.unsent__btn {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-h);
+  font: 500 var(--fs-sm) / 1 var(--sans);
+  cursor: pointer;
+}
+.unsent__btn:hover { border-color: var(--border-hover); }
+.unsent__btn--danger { border-color: var(--danger); background: var(--danger); color: var(--danger-fg); }
+.unsent__foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-5); }
+.unsent__btn:focus-visible,
+.unsent__close:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }

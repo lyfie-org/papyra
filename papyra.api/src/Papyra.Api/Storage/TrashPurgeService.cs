@@ -1,3 +1,4 @@
+using Papyra.Api.Collab;
 using Papyra.Api.Data;
 
 namespace Papyra.Api.Storage;
@@ -13,6 +14,7 @@ public sealed class TrashPurgeService : PeriodicJob
     private readonly IServiceScopeFactory _scopes;
     private readonly VaultState _state;
     private readonly WriteRing _writeRing;
+    private readonly NoteWriteLocks _writeLocks;
     private readonly SearchIndexService _search;
     private readonly JournalSettings _journal;
     private readonly ILogger<TrashPurgeService> _logger;
@@ -21,6 +23,7 @@ public sealed class TrashPurgeService : PeriodicJob
         IServiceScopeFactory scopes,
         VaultState state,
         WriteRing writeRing,
+        NoteWriteLocks writeLocks,
         SearchIndexService search,
         JournalSettings journal,
         JobRegistry registry,
@@ -30,6 +33,7 @@ public sealed class TrashPurgeService : PeriodicJob
         _scopes = scopes;
         _state = state;
         _writeRing = writeRing;
+        _writeLocks = writeLocks;
         _search = search;
         _journal = journal;
         _logger = logger;
@@ -72,8 +76,9 @@ public sealed class TrashPurgeService : PeriodicJob
                 // days == 0 → immediate; else only once the window has elapsed.
                 if (days > 0 && !(note.TrashedAt is { } t && t <= cutoff)) continue;
 
+                using var writeLock = await _writeLocks.AcquireAsync(userId, note.Id, ct);
                 var path = _state.PathFor(userId, note.Id);
-                if (path is null) continue;
+                if (path is null || !_state.TryGet(userId, path, out var now) || now is not { Trashed: true }) continue;
 
                 _writeRing.Mark(path);
                 if (File.Exists(path)) File.Delete(path);

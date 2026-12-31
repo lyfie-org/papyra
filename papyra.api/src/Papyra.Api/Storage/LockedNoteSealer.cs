@@ -20,6 +20,7 @@ public sealed class LockedNoteSealer
     private readonly MarkdownStorageService _storage;
     private readonly VaultState _state;
     private readonly WriteRing _writeRing;
+    private readonly NoteWriteLocks _writeLocks;
     private readonly CollabStateStore? _collabStates;
     private readonly MediaTextStore _texts;
     private readonly MediaReferences _refs;
@@ -30,7 +31,7 @@ public sealed class LockedNoteSealer
 
     public LockedNoteSealer(MarkdownStorageService storage, VaultState state, WriteRing writeRing,
         MediaTextStore texts, MediaReferences refs, LockedNoteCipher cipher,
-        IConfiguration config, IHostEnvironment env, ILogger<LockedNoteSealer> logger, CollabStateStore? collabStates = null)
+        IConfiguration config, IHostEnvironment env, NoteWriteLocks writeLocks, ILogger<LockedNoteSealer> logger, CollabStateStore? collabStates = null)
     {
         _texts = texts;
         _refs = refs;
@@ -38,6 +39,7 @@ public sealed class LockedNoteSealer
         _storage = storage;
         _state = state;
         _writeRing = writeRing;
+        _writeLocks = writeLocks;
         _config = config;
         _contentRoot = env.ContentRootPath;
         _logger = logger;
@@ -69,6 +71,14 @@ public sealed class LockedNoteSealer
     public async Task<string> SealLiveAsync(string uid, string path, Note note, CancellationToken ct)
     {
         if (!note.Secure) return path;
+        using var writeLock = await _writeLocks.AcquireAsync(uid, note.Id, ct);
+        path = _state.PathFor(uid, note.Id) ?? path;
+        if (note.NeedsSealing)
+        {
+            if (await _storage.ReadAsync(path, ct) is not { Secure: true } fresh || fresh.Id != note.Id) return path;
+            note.NeedsSealing = false;
+            note = fresh;
+        }
         if (note.NeedsSealing)
         {
             _writeRing.Mark(path);

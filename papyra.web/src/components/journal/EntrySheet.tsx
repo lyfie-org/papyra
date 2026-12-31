@@ -133,7 +133,7 @@ export default function EntrySheet({ date, streakLine, bridge }: Props) {
       label: 'Create it',
       onClick: () => void (async () => {
         const id = uuid();
-        await putNote(id, { title: target, tags: [], color: null, pinned: false, archived: false, kind: 'note', body: '' });
+        await putNote(id, { title: target, tags: [], color: null, pinned: false, archived: false, kind: 'note', body: '' }, 'new');
         await queryClient.invalidateQueries({ queryKey: ['notes'] });
         navigate(`/note/${id}`);
       })(),

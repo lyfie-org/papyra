@@ -1,16 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Note } from '../types/note';
-import type { OutboxEntry } from './outbox';
+import { memoryOutbox, notes as queue } from '../test/memoryOutbox';
 
-const queue = new Map<string, OutboxEntry>();
+vi.mock('./outbox', () => memoryOutbox);
+vi.mock('./queueOwner', () => ({ queueOwner: () => '7' }));
 
-vi.mock('./outbox', () => ({
-  queueWrite: async (e: OutboxEntry) => { queue.set(e.id, e); },
-  pendingWrite: async (id: string) => queue.get(id),
-  pendingWrites: async () => [...queue.values()],
-  removeWrite: async (id: string) => { queue.delete(id); },
-}));
 vi.mock('./syncStatus', () => ({
   refreshPending: async () => queue.size,
   setSync: () => {},
@@ -32,15 +27,15 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('a second offline edit', () => {
   it('keeps the revision the first one started from', async () => {
-    await putNote('n1', payload('one'), '2026-01-01T00:00:00Z');
-    await putNote('n1', payload('two'), '2026-02-02T00:00:00Z');
+    await putNote('n1', payload('one'), snapshot[0]);
+    await putNote('n1', payload('two'), { ...snapshot[0], body: 'one', updated: '2026-02-02T00:00:00Z' });
     expect(queue.get('n1')?.base).toBe('2026-01-01T00:00:00Z');
     expect(queue.get('n1')?.payload.body).toBe('two');
   });
 
   it('keeps a new note without a base', async () => {
-    await putNote('new', payload('one'), undefined);
-    await putNote('new', payload('two'), '2026-02-02T00:00:00Z');
+    await putNote('new', payload('one'), 'new');
+    await putNote('new', payload('two'), { ...payload('one'), updated: '2026-02-02T00:00:00Z' });
     expect(queue.get('new')?.base).toBeUndefined();
   });
 });
@@ -49,14 +44,14 @@ describe('reading the notes with no network and no cached reply', () => {
   beforeEach(() => vi.stubGlobal('fetch', async () => { throw new TypeError('offline'); }));
 
   it('lays the queued edit over the notes already on screen', async () => {
-    await putNote('n1', payload('- [x] alpha'), snapshot[0].updated);
+    await putNote('n1', payload('- [x] alpha'), snapshot[0]);
     const notes = await fetchNotesMerged(snapshot);
     expect(notes.map((n) => n.body)).toEqual(['- [x] alpha']);
   });
 
   it('does the same when a proxy answers for a server that is down', async () => {
     vi.stubGlobal('fetch', async () => new Response('', { status: 503 }));
-    await putNote('n1', payload('- [x] alpha'), snapshot[0].updated);
+    await putNote('n1', payload('- [x] alpha'), snapshot[0]);
     expect((await fetchNotesMerged(snapshot)).map((n) => n.body)).toEqual(['- [x] alpha']);
   });
 

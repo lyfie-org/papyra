@@ -36,6 +36,42 @@ forwarding websockets. Add the upgrade headers (see
 Papyra keeps working: it falls back to periodic refreshes. What you lose is live
 updates across devices and the immediate offline signal.
 
+## The sidebar says some edits are "queued" or "not saved"
+
+Everything you type is kept in your browser until the server has it.
+
+- **Queued** edits are waiting for the server. They upload by themselves.
+- **Not saved** means the server refused an edit, for example because the note is
+  larger than your reverse proxy allows. Papyra keeps the text and stops retrying.
+
+Click the label to see which notes and days are affected and why. You can try
+again, copy the text, or discard it.
+
+If your session ends first, the edits wait in that browser until the same account
+signs in again. Nobody else who signs in there sees them or sends them. Signing out
+yourself is different: Papyra tries to upload them, and if it can't, it asks
+whether to stay, download them, or sign out and delete them.
+
+Unsent edits live in that one browser. Clearing its site data deletes them.
+
+## I edited a note on two devices
+
+Papyra puts the edits together when they reach the server.
+
+- **Different parts changed:** you get both. Lists merge item by item.
+- **The same part changed:** both versions stay in the note, one after the other.
+  Delete the one you don't want.
+- **Title or colour changed on both:** the edit that arrives last wins.
+
+A short notice says when a note was merged. The earlier versions are in the note's
+**History**. After a clash, both versions stay there for 30 days instead of 7.
+
+An edit to a note you deleted for good brings it back. An edit to a note in Trash is
+saved, and the note stays in Trash.
+
+Locked notes are not merged. The save that arrives last wins, and the version it
+replaced is in History.
+
 ## Everyone got signed out after an upgrade
 
 `/data/.papyra/keys/` was lost or replaced. That directory holds the keys your

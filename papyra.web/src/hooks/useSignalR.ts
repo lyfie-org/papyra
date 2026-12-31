@@ -9,6 +9,7 @@ import { IMPORT_STATUS_KEY, type ImportStatus } from './useImportStatus';
 import { ORDER_KEY } from './useNoteOrder';
 import { RESUME_EVENT } from '../lib/resume';
 import { withBase } from '../lib/basePath';
+import { setLiveConnection } from '../lib/liveConnection';
 
 export type ServerStatus = 'online' | 'offline';
 
@@ -109,10 +110,11 @@ export function useSignalR(): ServerStatus {
     // The hub is the most sensitive reachability signal we have — it notices the
     // API dying while the browser still thinks it has a network. Mirror it into
     // the sync store so the outbox drains the moment the server comes back.
-    const publish = (online: boolean) => { setStatus(online ? 'online' : 'offline'); setSync({ online }); };
+    const publish = (online: boolean) => { setLiveConnection(online ? connection.connectionId : null); setStatus(online ? 'online' : 'offline'); setSync({ online }); };
 
     connection.onreconnecting(() => publish(false));
-    connection.onreconnected(() => publish(true));
+    let missed = false;
+    connection.onreconnected(() => { publish(true); onExternalUpdate(); });
 
     let cancelled = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
@@ -124,16 +126,23 @@ export function useSignalR(): ServerStatus {
       if (cancelled || connection.state !== HubConnectionState.Disconnected) return;
       connection
         .start()
-        .then(() => { if (!cancelled) publish(true); })
+        .then(() => {
+          if (cancelled) return;
+          publish(true);
+          if (missed) onExternalUpdate();
+          missed = false;
+        })
         .catch(() => {
           if (cancelled) return;
           publish(false);
+          missed = true;
           retry = setTimeout(connect, RECONNECT_CAP_MS);
         });
     };
 
     connection.onclose(() => {
       publish(false);
+      missed = true;
       retry = setTimeout(connect, RECONNECT_CAP_MS);
     });
 

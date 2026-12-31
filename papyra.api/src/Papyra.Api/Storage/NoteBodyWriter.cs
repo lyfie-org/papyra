@@ -55,8 +55,8 @@ public sealed class NoteBodyWriter(
         string ownerUid, string noteId, Func<Note, NoteEdit> change, LiveRoomPolicy live, CancellationToken ct)
     {
         if (!PathGuard.IsValidNoteId(noteId)) return (null, Results.NotFound());
-        var path = CollabEndpoints.OwnerNotePath(state, vault, lf, ownerUid, noteId);
         using var writeLock = await writeLocks.AcquireAsync(ownerUid, noteId, ct);
+        var path = CollabEndpoints.OwnerNotePath(state, vault, lf, ownerUid, noteId);
         var note = await storage.ReadAsync(path, ct);
         if (note is null) return (null, Results.NotFound());
 

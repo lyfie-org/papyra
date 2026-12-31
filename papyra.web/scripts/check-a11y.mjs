@@ -12,10 +12,13 @@
 //
 //   pnpm --filter papyra-web run check:a11y
 //
-// Starts its own Vite dev server in demo mode on a spare port.
+// Builds the demo once into a temporary folder and serves that on a spare port. Several flows run at a time, each in
+// its own browser context: PAPYRA_CHECK_WORKERS sets how many.
 
-import { spawn } from 'node:child_process';
-import { resolve } from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { availableParallelism, tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
 
@@ -29,11 +32,17 @@ const VIEWPORTS = {
   phone: { width: 375, height: 812 },
 };
 
-// ── Dev server ────────────────────────────────────────────────────────────────
+// ── Demo server ───────────────────────────────────────────────────────────────
+const VITE = resolve(ROOT, 'node_modules/vite/bin/vite.js');
+const WORKERS = Number(process.env.PAPYRA_CHECK_WORKERS) || Math.max(2, Math.min(6, availableParallelism() - 2));
+const OUT = mkdtempSync(join(tmpdir(), 'papyra-a11y-'));
+
 function startServer() {
+  const built = spawnSync(process.execPath, [VITE, 'build', '--mode', 'demo', '--outDir', OUT, '--emptyOutDir'], { cwd: ROOT, encoding: 'utf8' });
+  if (built.status !== 0) throw new Error(`the demo did not build:\n${built.stdout}${built.stderr}`);
   const server = spawn(
     process.execPath,
-    [resolve(ROOT, 'node_modules/vite/bin/vite.js'), '--mode', 'demo', '--port', String(PORT), '--strictPort'],
+    [VITE, 'preview', '--mode', 'demo', '--outDir', OUT, '--port', String(PORT), '--strictPort'],
     { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] },
   );
   server.stderr.on('data', () => {});
@@ -41,16 +50,16 @@ function startServer() {
   const deadline = Date.now() + 60_000;
   return (async () => {
     while (Date.now() < deadline) {
-      if (server.exitCode !== null) throw new Error(`dev server exited (${server.exitCode})`);
+      if (server.exitCode !== null) throw new Error(`demo server exited (${server.exitCode})`);
       try {
         if ((await fetch(`${ORIGIN}/demo/`)).ok) return server;
       } catch {
         // not listening yet
       }
-      await new Promise((r) => setTimeout(r, 500));
+      await new Promise((r) => setTimeout(r, 100));
     }
     server.kill();
-    throw new Error('dev server did not start in 60s');
+    throw new Error('demo server did not start in 60s');
   })();
 }
 
@@ -94,7 +103,46 @@ const turnJournalOff = async (page) => {
   await page.getByText('Writing prompts').waitFor({ state: 'detached' });
 };
 
+const answerNoteSaves = (page, status, body) => page.evaluate(({ status, body }) => {
+  const real = window.fetch.bind(window);
+  window.fetch = (input, init) => (typeof input === 'string' && /^\/api\/notes\/[^/]+$/.test(input) && init?.method === 'PUT'
+    ? Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }))
+    : real(input, init));
+}, { status, body });
+
+const saveOneEdit = async (page, status, body) => {
+  await openNote(page, 'quarterly-review');
+  await answerNoteSaves(page, status, body);
+  await page.locator('.luthor-content-editable').click();
+  await page.keyboard.type(' More.');
+};
+
+const refuseOneEdit = async (page) => {
+  await saveOneEdit(page, 413, { error: 'Too large.' });
+  await page.getByRole('button', { name: 'See why' }).waitFor();
+};
+
 const FLOWS = [
+  { name: 'an edit the server refused', run: async (page) => {
+    await refuseOneEdit(page);
+    await page.getByRole('button', { name: 'See why' }).click();
+    await page.locator('.unsent__item').waitFor();
+    await page.waitForTimeout(300);
+  } },
+  { name: 'signing out with unsent edits', run: async (page) => {
+    await refuseOneEdit(page);
+    await page.locator('.note-editor').getByRole('button', { name: 'Close', exact: true }).click();
+    await page.locator('.note-editor').waitFor({ state: 'detached' });
+    await page.locator('header [aria-haspopup="menu"]').last().evaluate((el) => el.click());
+    await page.getByRole('menuitem', { name: 'Log out' }).click();
+    await page.getByRole('alertdialog').waitFor();
+    await page.waitForTimeout(300);
+  } },
+  { name: 'a merge notice and its versions', run: async (page) => {
+    await saveOneEdit(page, 200, { outcome: 'merged' });
+    await page.getByRole('button', { name: 'View versions' }).waitFor();
+    await page.waitForTimeout(300);
+  } },
   { name: 'notes grid', run: async (page) => {
     await page.goto(`${ORIGIN}/demo/`);
     await page.locator('.note-card').first().waitFor();
@@ -557,98 +605,119 @@ const why = (err) => {
 };
 
 // ── Run ───────────────────────────────────────────────────────────────────────
-const server = await startServer();
-const browser = await chromium.launch();
-const failures = [];
 const retried = [];
 let scans = 0;
 
-try {
-  for (const theme of ['light', 'dark']) {
-    for (const [vpName, viewport] of Object.entries(VIEWPORTS)) {
-      for (const flow of FLOWS) {
-        const label = `[${theme} · ${vpName}] ${flow.name}`;
-        // Getting the page to the state worth scanning is tried twice, each time in a fresh context: about one flow in
-        // a hundred and sixty has timed out on a page that simply did not render (never reproducible on its own, and
-        // different each run). A flow that throws twice fails. Accessibility violations are never retried, and every
-        // retry is printed at the end so a rising rate cannot hide.
-        let context = null;
-        let page = null;
-        for (let attempt = 1; attempt <= 2; attempt++) {
-          context = await browser.newContext({ viewport, colorScheme: theme, reducedMotion: 'reduce' });
-          await context.addInitScript(({ theme, toolbar }) => {
-            localStorage.setItem('papyra-theme', theme);
-            if (toolbar) localStorage.setItem('papyra-editor-toolbar', 'always');
-          }, { theme, toolbar: Boolean(flow.toolbar) });
-          page = await context.newPage();
-          try {
-            await flow.run(page);
-            break;
-          } catch (err) {
-            await context.close();
-            context = null;
-            if (attempt === 1) retried.push(`${label}: ${why(err)}`);
-            else failures.push(`${label}: flow failed twice — ${why(err)}`);
-          }
-        }
-        if (!context) continue;
-        try {
-          const { violations } = await new AxeBuilder({ page }).withTags(WCAG).analyze();
-          scans++;
-          for (const v of violations) {
-            const where = v.nodes.slice(0, 3).map((n) => {
-              const d = n.any[0]?.data;
-              const detail = v.id === 'color-contrast' && d
-                ? ` [${d.fgColor} on ${d.bgColor} = ${d.contrastRatio}:1, needs ${d.expectedContrastRatio}]`
-                : '';
-              return n.target.join(' ') + detail;
-            }).join(' | ');
-            failures.push(`${label}: ${v.id} (${v.impact}) — ${v.help} → ${where}`);
-          }
-          if (flow.name.endsWith('+ toolbar')) {
-            // Axe would also have flagged the page's text; this adds the caret
-            // and ::selection, which it cannot see.
-            await checkCaretAndSelection(page, failures, label);
-          }
-        } catch (err) {
-          failures.push(`${label}: flow failed — ${why(err)}`);
-        } finally {
-          await context.close();
-        }
-      }
-
-      // Keyboard path, on a fresh note without the always-show preference.
-      const label = `[${theme} · ${vpName}] keyboard: formatting toggle`;
-      const context = await browser.newContext({ viewport, colorScheme: theme, reducedMotion: 'reduce' });
-      await context.addInitScript((t) => localStorage.setItem('papyra-theme', t), theme);
-      const page = await context.newPage();
-      try {
-        await openNote(page, 'quarterly-review');
-        await checkToolbarKeyboard(page, failures, label);
-      } catch (err) {
-        failures.push(`${label}: flow failed — ${why(err)}`);
-      } finally {
-        await context.close();
-      }
-
-      // Settings: area tabs, service tiles and tooltip.
-      const settingsLabel = `[${theme} · ${vpName}] keyboard: settings`;
-      const settingsContext = await browser.newContext({ viewport, colorScheme: theme, reducedMotion: 'reduce' });
-      await settingsContext.addInitScript((t) => localStorage.setItem('papyra-theme', t), theme);
-      const settingsPage = await settingsContext.newPage();
-      try {
-        await checkSettingsKeyboard(settingsPage, failures, settingsLabel);
-      } catch (err) {
-        failures.push(`${settingsLabel}: flow failed — ${why(err)}`);
-      } finally {
-        await settingsContext.close();
-      }
+async function scanFlow(flow, theme, vpName, viewport, failures) {
+  const label = `[${theme} · ${vpName}] ${flow.name}`;
+  // Getting the page to the state worth scanning is tried twice, each time in a fresh context: about one flow in
+  // a hundred and sixty has timed out on a page that simply did not render (never reproducible on its own, and
+  // different each run). A flow that throws twice fails. Accessibility violations are never retried, and every
+  // retry is printed at the end so a rising rate cannot hide.
+  let context = null;
+  let page = null;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    context = await browser.newContext({ viewport, colorScheme: theme, reducedMotion: 'reduce' });
+    await context.addInitScript(({ theme, toolbar }) => {
+      localStorage.setItem('papyra-theme', theme);
+      if (toolbar) localStorage.setItem('papyra-editor-toolbar', 'always');
+    }, { theme, toolbar: Boolean(flow.toolbar) });
+    page = await context.newPage();
+    try {
+      await flow.run(page);
+      break;
+    } catch (err) {
+      await context.close();
+      context = null;
+      if (attempt === 1) retried.push(`${label}: ${why(err)}`);
+      else failures.push(`${label}: flow failed twice — ${why(err)}`);
     }
   }
-} finally {
-  await browser.close();
-  server.kill();
+  if (!context) return;
+  try {
+    const { violations } = await new AxeBuilder({ page }).withTags(WCAG).analyze();
+    scans++;
+    for (const v of violations) {
+      const where = v.nodes.slice(0, 3).map((n) => {
+        const d = n.any[0]?.data;
+        const detail = v.id === 'color-contrast' && d
+          ? ` [${d.fgColor} on ${d.bgColor} = ${d.contrastRatio}:1, needs ${d.expectedContrastRatio}]`
+          : '';
+        return n.target.join(' ') + detail;
+      }).join(' | ');
+      failures.push(`${label}: ${v.id} (${v.impact}) — ${v.help} → ${where}`);
+    }
+    if (flow.name.endsWith('+ toolbar')) {
+      // Axe would also have flagged the page's text; this adds the caret
+      // and ::selection, which it cannot see.
+      await checkCaretAndSelection(page, failures, label);
+    }
+  } catch (err) {
+    failures.push(`${label}: flow failed — ${why(err)}`);
+  } finally {
+    await context.close();
+  }
 }
+
+async function keyboardToolbar(theme, vpName, viewport, failures) {
+  // Keyboard path, on a fresh note without the always-show preference.
+  const label = `[${theme} · ${vpName}] keyboard: formatting toggle`;
+  const context = await browser.newContext({ viewport, colorScheme: theme, reducedMotion: 'reduce' });
+  await context.addInitScript((t) => localStorage.setItem('papyra-theme', t), theme);
+  const page = await context.newPage();
+  try {
+    await openNote(page, 'quarterly-review');
+    await checkToolbarKeyboard(page, failures, label);
+  } catch (err) {
+    failures.push(`${label}: flow failed — ${why(err)}`);
+  } finally {
+    await context.close();
+  }
+}
+
+async function keyboardSettings(theme, vpName, viewport, failures) {
+  // Settings: area tabs, service tiles and tooltip.
+  const settingsLabel = `[${theme} · ${vpName}] keyboard: settings`;
+  const settingsContext = await browser.newContext({ viewport, colorScheme: theme, reducedMotion: 'reduce' });
+  await settingsContext.addInitScript((t) => localStorage.setItem('papyra-theme', t), theme);
+  const settingsPage = await settingsContext.newPage();
+  try {
+    await checkSettingsKeyboard(settingsPage, failures, settingsLabel);
+  } catch (err) {
+    failures.push(`${settingsLabel}: flow failed — ${why(err)}`);
+  } finally {
+    await settingsContext.close();
+  }
+}
+
+const jobs = [];
+for (const theme of ['light', 'dark']) {
+  for (const [vpName, viewport] of Object.entries(VIEWPORTS)) {
+    for (const flow of FLOWS) jobs.push((found) => scanFlow(flow, theme, vpName, viewport, found));
+    jobs.push((found) => keyboardToolbar(theme, vpName, viewport, found));
+    jobs.push((found) => keyboardSettings(theme, vpName, viewport, found));
+  }
+}
+
+let server = null;
+let browser = null;
+const found = jobs.map(() => []);
+try {
+  server = await startServer();
+  browser = await chromium.launch();
+  let next = 0;
+  await Promise.all(Array.from({ length: WORKERS }, async () => {
+    while (next < jobs.length) {
+      const i = next++;
+      await jobs[i](found[i]);
+    }
+  }));
+} finally {
+  await browser?.close();
+  server?.kill();
+  rmSync(OUT, { recursive: true, force: true });
+}
+const failures = found.flat();
 
 if (retried.length > 0) {
   console.warn(`check-a11y: ${retried.length} flow(s) needed a second try (the page was slow to get ready; nothing about accessibility):`);

@@ -1,3 +1,5 @@
+using Papyra.Api.Collab;
+
 namespace Papyra.Api.Storage;
 
 /// <summary>
@@ -10,13 +12,15 @@ public sealed class NoteFileNamingJob : PeriodicJob
 {
     private readonly VaultState _state;
     private readonly WriteRing _writeRing;
+    private readonly NoteWriteLocks _writeLocks;
     private readonly ILogger<NoteFileNamingJob> _logger;
 
-    public NoteFileNamingJob(VaultState state, WriteRing writeRing, JobRegistry registry, ILogger<NoteFileNamingJob> logger)
+    public NoteFileNamingJob(VaultState state, WriteRing writeRing, NoteWriteLocks writeLocks, JobRegistry registry, ILogger<NoteFileNamingJob> logger)
         : base(registry)
     {
         _state = state;
         _writeRing = writeRing;
+        _writeLocks = writeLocks;
         _logger = logger;
     }
 
@@ -29,22 +33,23 @@ public sealed class NoteFileNamingJob : PeriodicJob
     // After the cold-boot scan has filled the in-memory vault.
     protected override TimeSpan StartupDelay => TimeSpan.FromMinutes(2);
 
-    protected override Task<string?> RunOnceAsync(CancellationToken ct)
+    protected override async Task<string?> RunOnceAsync(CancellationToken ct)
     {
         var renamed = 0;
         foreach (var uid in _state.Users)
         {
-            foreach (var note in _state.SnapshotDesk(uid))
+            foreach (var known in _state.SnapshotDesk(uid))
             {
                 ct.ThrowIfCancellationRequested();
-                if (string.IsNullOrEmpty(note.Id)) continue;
-                var path = _state.PathFor(uid, note.Id);
-                if (path is null || !File.Exists(path)) continue;
+                if (string.IsNullOrEmpty(known.Id)) continue;
+                using var writeLock = await _writeLocks.AcquireAsync(uid, known.Id, ct);
+                var path = _state.PathFor(uid, known.Id);
+                if (path is null || !File.Exists(path) || !_state.TryGet(uid, path, out var note) || note is null) continue;
                 var target = NoteFileNamer.TargetPath(path, NoteFileNamer.DesiredBaseName(note), note.Id);
                 if (target == path) continue;
                 if (NoteFileNamer.Move(uid, path, target, _state, _writeRing, _logger) != path) renamed++;
             }
         }
-        return Task.FromResult<string?>(renamed == 0 ? null : $"{renamed} file{(renamed == 1 ? "" : "s")} renamed");
+        return renamed == 0 ? null : $"{renamed} file{(renamed == 1 ? "" : "s")} renamed";
     }
 }

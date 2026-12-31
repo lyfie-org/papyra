@@ -162,8 +162,8 @@ public static class CollabEndpoints
     {
         if (!PathGuard.IsValidNoteId(noteId)) return Results.NotFound();
         var ownerUid = owner.ToString();
-        var path = OwnerNotePath(state, vault, lf, ownerUid, noteId);
         using var writeLock = await writeLocks.AcquireAsync(ownerUid, noteId, ct);
+        var path = OwnerNotePath(state, vault, lf, ownerUid, noteId);
         var note = await storage.ReadAsync(path, ct);
         if (note is null || note.Trashed) return Results.NotFound();
         if (note.Secure) return Results.StatusCode(StatusCodes.Status410Gone);
