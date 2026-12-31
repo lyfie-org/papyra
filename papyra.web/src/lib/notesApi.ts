@@ -11,6 +11,7 @@ import {
 } from './outbox';
 import { mergeNoteWrite, refuseNote, settleNote, stateOf } from './outboxMerge';
 import { inTurn } from './inTurn';
+import { queueOwner } from './queueOwner';
 import { currentAccount, judge, REPLAY_TIMEOUT_MS, SAVE_TIMEOUT_MS, type Verdict } from './saveVerdict';
 import { refreshPending, setSync, getSyncState, type MergeKind } from './syncStatus';
 import { fetchWithProgress } from './progress';
@@ -71,7 +72,7 @@ async function openLive(res: Response): Promise<boolean> {
   return code === 'collab_active';
 }
 
-interface Sent { verdict: Verdict; updated?: string; kept?: boolean; what?: MergeKind }
+interface Sent { verdict: Verdict; updated?: string; kept?: boolean; what?: MergeKind; note?: Note }
 
 function whatHappened(entry: OutboxEntry, answer: { outcome?: string; trashed?: boolean }): MergeKind | undefined {
   if (entry.from && answer.trashed && !entry.trashed) return 'trashed';
@@ -93,8 +94,13 @@ async function send(entry: OutboxEntry, forceSnapshot: boolean, timeout: number)
     }
     const verdict = await judge(res);
     if (verdict.kind !== 'saved') return { verdict };
-    const answer = ((await res.json().catch(() => null)) ?? {}) as { updated?: string; outcome?: string; trashed?: boolean };
-    return { verdict, updated: answer.updated, kept, what: whatHappened(entry, answer) };
+    const answer = ((await res.json().catch(() => null)) ?? {}) as Partial<Note> & { outcome?: string };
+    const { outcome: _outcome, ...note } = answer;
+    void _outcome;
+    return {
+      verdict, updated: answer.updated, kept, what: whatHappened(entry, answer),
+      ...(note.id && note.updated && typeof note.body === 'string' ? { note: note as Note } : {}),
+    };
   } catch {
     return { verdict: { kind: 'away' } };
   }
@@ -104,9 +110,37 @@ function refusalOf({ status, reason }: Extract<Verdict, { kind: 'refused' }>): R
   return { status, reason, at: new Date().toISOString() };
 }
 
+const REREADS = 3;
+interface Landed { note: Note; owner: string | null; turn: number }
+const landed = new Map<string, Landed>();
+let turn = 0;
+
+const newer = (a: Note, b: Note) => Date.parse(a.updated) > Date.parse(b.updated);
+
+function outdated(notes: Note[], since: number): boolean {
+  const listed = new Map(notes.map((n) => [n.id, n]));
+  return [...landed.values()].some(({ note, turn: at }) => {
+    const shown = listed.get(note.id);
+    return at > since && (!shown || newer(note, shown));
+  });
+}
+
+function withLanded(notes: Note[]): Note[] {
+  const owner = queueOwner();
+  return notes.map((shown) => {
+    const saved = landed.get(shown.id);
+    if (!saved || saved.owner !== owner || !newer(saved.note, shown)) return shown;
+    return saved.note.secure ? { ...shown, updated: saved.note.updated } : { ...shown, ...saved.note };
+  });
+}
+
 async function finish(entry: OutboxEntry, sent: Sent): Promise<void> {
   const { verdict } = sent;
   if (verdict.kind === 'saved') {
+    if (sent.note) {
+      const note = sent.note.secure || entry.locked ? { ...sent.note, secure: true, body: '' } : sent.note;
+      landed.set(entry.id, { note, owner: queueOwner(), turn: ++turn });
+    }
     await settleWrite(entry.id, entry.rev, sent.updated).catch(() => undefined);
     if (sent.kept) setSync({ keptInHistory: { id: entry.id, title: entry.payload.title } });
     if (sent.what) {
@@ -161,16 +195,15 @@ export async function putNote(
    * `forceSnapshot`: replacing a revision the editor never adopted (see SNAPSHOT_HEADER).
    * `locked`: a locked note's text, which is stored here only if it can't be sent.
    */
-  opts?: { collab?: boolean; forceSnapshot?: boolean; locked?: boolean; replace?: boolean },
+  opts?: { collab?: boolean; forceSnapshot?: boolean; locked?: boolean },
 ): Promise<SaveOutcome> {
   const known = start && start !== 'new' ? start : undefined;
   const locked = !!opts?.locked || !!known?.secure;
   const entry: OutboxEntry = {
     id, payload, base: known?.updated, queuedAt: new Date().toISOString(), rev: uuid(),
-    ...(known && !locked && !opts?.replace ? { from: stateOf(known) } : {}),
+    ...(known && !locked ? { from: stateOf(known) } : {}),
     ...(start === 'new' ? { created: true } : {}),
     ...(known?.trashed ? { trashed: true } : {}),
-    ...(opts?.replace ? { replace: true } : {}),
     ...(known?.secure && !opts?.locked && payload.body === '' ? { withheld: true } : {}),
     ...(opts?.collab ? { collab: true } : {}),
     ...(opts?.forceSnapshot ? { forceSnapshot: true } : {}),
@@ -243,9 +276,33 @@ async function sendUnstored(entry: OutboxEntry, waitingRev: string | undefined):
   return { entry, sent };
 }
 
+const editsIn = (entry: OutboxEntry) => [entry.rev, ...(entry.earlier ?? []).map((step) => step.rev)];
+
+function leftElsewhere(before: OutboxEntry[], now: OutboxEntry[], since: number): boolean {
+  const waiting = new Set(now.flatMap(editsIn));
+  return before.some((entry) => !((landed.get(entry.id)?.turn ?? 0) > since) && editsIn(entry).some((rev) => !waiting.has(rev)));
+}
+
 /** Server snapshot with queued local edits laid over the top. */
 export async function fetchNotesMerged(previous?: Note[]): Promise<Note[]> {
+  let before = await pendingWrites().catch(() => []);
+  for (let read = 1; ; read++) {
+    const since = turn;
+    const { notes, live } = await readNotes(previous);
+    const queued = await pendingWrites().catch(() => []);
+    if (live && read < REREADS && (outdated(notes, since) || leftElsewhere(before, queued, since))) {
+      before = queued;
+      continue;
+    }
+    const shown = mergeQueued(withLanded(notes), queued);
+    if (live) for (const [id, { turn: at }] of landed) if (at <= since) landed.delete(id);
+    return shown;
+  }
+}
+
+async function readNotes(previous?: Note[]): Promise<{ notes: Note[]; live: boolean }> {
   let notes: Note[];
+  let live = false;
   let res: Response | undefined;
   try {
     res = await fetchWithProgress('/api/notes');
@@ -253,7 +310,8 @@ export async function fetchNotesMerged(previous?: Note[]): Promise<Note[]> {
     notes = await res.json();
     // The service worker tags a cached replay, so a 200 that never touched the
     // network doesn't get mistaken for a healthy connection.
-    setSync({ online: res.headers.get('X-Papyra-Cache') !== 'hit' });
+    live = res.headers.get('X-Papyra-Cache') !== 'hit';
+    setSync({ online: live });
   } catch (err) {
     // Offline: the service worker replays the last good /api/notes response, so
     // this only really fails on a cold first-ever load with no cache.
@@ -261,9 +319,7 @@ export async function fetchNotesMerged(previous?: Note[]): Promise<Note[]> {
     if (!previous || !isOffline(res)) throw err;
     notes = previous;
   }
-
-  const queued = await pendingWrites().catch(() => []);
-  return mergeQueued(notes, queued);
+  return { notes, live };
 }
 
 /**
@@ -346,7 +402,7 @@ export async function flushOutbox(): Promise<{ synced: number; conflicts: string
       if (!entry || entry.refused) return 'skipped';
       const server = serverById.get(id);
       const movedOn = !!(server && !entry.from && entry.base && server.updated > entry.base);
-      const { sent } = await sendInOrder(entry, true, (e) => !!e.forceSnapshot || (movedOn && !e.from), REPLAY_TIMEOUT_MS);
+      const { sent } = await sendInOrder(entry, true, (e) => !!e.forceSnapshot || (e.from ? !e.collab : movedOn), REPLAY_TIMEOUT_MS);
       if (sent.verdict.kind === 'saved' && (movedOn || sent.kept)) conflicts.push(entry.payload.title || id);
       return sent.verdict.kind;
     });

@@ -7,6 +7,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
+using Papyra.Api.Collab;
 using Papyra.Api.Models;
 using Papyra.Api.Storage;
 using static Papyra.Tests.JournalEndpointsTests;
@@ -438,7 +439,7 @@ public sealed class JournalSecurityTests
             b.UseSetting("Papyra:DataDir", v.Data);
         });
         var purge = new TrashPurgeService(
-            host.Services.GetRequiredService<IServiceScopeFactory>(), v.State, new WriteRing(new MemoryCache(new MemoryCacheOptions())),
+            host.Services.GetRequiredService<IServiceScopeFactory>(), v.State, new WriteRing(new MemoryCache(new MemoryCacheOptions())), new NoteWriteLocks(),
             host.Services.GetRequiredService<SearchIndexService>(), host.Services.GetRequiredService<JournalSettings>(),
             new JobRegistry(NullLogger<JobRegistry>.Instance),
             NullLogger<TrashPurgeService>.Instance);
@@ -473,7 +474,7 @@ public sealed class JournalSecurityTests
         });
         var settings = host.Services.GetRequiredService<JournalSettings>();
         var purge = new TrashPurgeService(
-            host.Services.GetRequiredService<IServiceScopeFactory>(), v.State, new WriteRing(new MemoryCache(new MemoryCacheOptions())),
+            host.Services.GetRequiredService<IServiceScopeFactory>(), v.State, new WriteRing(new MemoryCache(new MemoryCacheOptions())), new NoteWriteLocks(),
             host.Services.GetRequiredService<SearchIndexService>(), settings,
             new JobRegistry(NullLogger<JobRegistry>.Instance), NullLogger<TrashPurgeService>.Instance);
 

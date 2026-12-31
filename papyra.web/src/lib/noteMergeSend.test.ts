@@ -6,7 +6,7 @@ import { memoryOutbox, notes } from '../test/memoryOutbox';
 vi.mock('./outbox', () => memoryOutbox);
 vi.mock('./queueOwner', () => ({ queueOwner: () => '7' }));
 
-const { putNote, flushOutbox } = await import('./notesApi');
+const { putNote, flushOutbox, fetchNotesMerged } = await import('./notesApi');
 const { getSyncState, setSync } = await import('./syncStatus');
 
 const note = (body: string, over: Partial<Note> = {}): Note => ({
@@ -72,14 +72,14 @@ describe('what an edit started from', () => {
     expect(JSON.stringify([...notes.values()])).not.toContain('secret 2');
   });
 
-  it('is left out when the person chose to overwrite', async () => {
+  it('is the version the person chose to replace, sent after what was waiting', async () => {
     offline();
     await putNote('n', payload('b'), note('a'));
-    await putNote('n', payload('mine'), note('b'), { replace: true, forceSnapshot: true });
+    await putNote('n', payload('b and mine'), note('theirs'), { forceSnapshot: true });
     online();
     server(() => json({}));
     await flushOutbox();
-    expect(steps()).toEqual([[undefined, 'mine']]);
+    expect(steps()).toEqual([['a', 'b'], ['theirs', 'b and mine']]);
   });
 
   it('is the note itself for a new one, so sending it twice is harmless', async () => {
@@ -158,6 +158,92 @@ describe('two edits that do not build on each other', () => {
     await flushOutbox();
     expect(sent.map((s) => [s.base?.body, s.body, s.base?.pinned, s.pinned]))
       .toEqual([['a', 'typed', false, false], ['a', 'a', false, true]]);
+  });
+});
+
+describe('an edit sent later', () => {
+  it('asks for the version it replaces to be kept, for servers that can’t merge', async () => {
+    const asked: (string | null)[] = [];
+    offline();
+    await putNote('n', payload('b'), note('a'));
+    online();
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url === '/api/auth/me') return json({ id: 7 });
+      asked.push(new Headers(init?.headers).get('X-Papyra-Snapshot'));
+      return json({});
+    });
+    await flushOutbox();
+    expect(asked).toEqual(['force']);
+  });
+});
+
+describe('reading the notes while a save lands', () => {
+  const slowList = (landing: () => Promise<unknown>, before: Note[], after: Note[]) => {
+    let reads = 0;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url === '/api/auth/me') return json({ id: 7 });
+      if (url === '/api/notes') {
+        reads += 1;
+        if (reads > 1) return json(after);
+        await landing();
+        return json(before);
+      }
+      sent.push(JSON.parse(String(init?.body)) as Sent);
+      return json({ ...note('b'), updated: '2026-01-01T00:00:05Z', outcome: 'saved' });
+    });
+    return () => reads;
+  };
+
+  it('never shows the text from before a save made here', async () => {
+    slowList(() => putNote('n', payload('b'), note('a')), [note('a')], [note('b')]);
+    expect((await fetchNotesMerged()).map((n) => n.body)).toEqual(['b']);
+  });
+
+  it('reads again when another tab’s edit landed meanwhile', async () => {
+    notes.set('n', { id: 'n', payload: payload('b'), from: payload('a'), queuedAt: '1', rev: 'r' });
+    const reads = slowList(async () => { notes.delete('n'); }, [note('a')], [note('b')]);
+    expect((await fetchNotesMerged()).map((n) => n.body)).toEqual(['b']);
+    expect(reads()).toBe(2);
+  });
+
+  const saves = (list: () => Response) => vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (url === '/api/auth/me') return json({ id: 7 });
+    if (url === '/api/notes') return list();
+    sent.push(JSON.parse(String(init?.body)) as Sent);
+    return json({ ...note('b, merged'), updated: '2026-01-01T00:00:05Z', outcome: 'merged' });
+  });
+
+  it('still shows what was saved when the list can’t be read afterwards', async () => {
+    saves(lost);
+    await putNote('n', payload('b'), note('a'));
+    const shown = await fetchNotesMerged([note('a')]);
+    expect(shown).toEqual([note('b, merged', { updated: '2026-01-01T00:00:05Z' })]);
+  });
+
+  it('still shows it over an older copy kept for offline use', async () => {
+    saves(() => new Response(JSON.stringify([note('a')]), { headers: { 'X-Papyra-Cache': 'hit' } }));
+    await putNote('n', payload('b'), note('a'));
+    expect((await fetchNotesMerged()).map((n) => n.body)).toEqual(['b, merged']);
+  });
+
+  it('believes the server again once it answers', async () => {
+    let list: () => Response = () => json([]);
+    saves(() => list());
+    await putNote('n', payload('b'), note('a'));
+    expect(await fetchNotesMerged([note('a')])).toEqual([]);
+    list = lost;
+    expect((await fetchNotesMerged([note('a')])).map((n) => n.body)).toEqual(['a']);
+  });
+
+  it('never keeps a locked note’s text', async () => {
+    vi.stubGlobal('fetch', async (url: string) => (url === '/api/notes' ? lost() : json(note('secret', { secure: true, updated: '2026-01-01T00:00:05Z' }))));
+    await putNote('n', payload('secret'), note('', { secure: true }), { locked: true });
+    expect((await fetchNotesMerged([note('', { secure: true })])).map((n) => n.body)).toEqual(['']);
+  });
+
+  it('keeps a newer version the list already has', async () => {
+    slowList(() => putNote('n', payload('b'), note('a')), [note('newer', { updated: '2026-01-01T00:00:09Z' })], []);
+    expect((await fetchNotesMerged()).map((n) => n.body)).toEqual(['newer']);
   });
 });
 

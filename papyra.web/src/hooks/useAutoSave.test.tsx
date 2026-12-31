@@ -123,10 +123,9 @@ describe('autosave over a revision the editor has not adopted', () => {
 });
 
 describe('what a save says it started from', () => {
-  const starts = () => putNote.mock.calls.map(([, payload, start, opts]) => ({
+  const starts = () => putNote.mock.calls.map(([, payload, start]) => ({
     from: start === 'new' ? 'new' : (start as { body: string }).body,
     body: (payload as { body: string }).body,
-    replace: !!(opts as { replace?: boolean }).replace,
   }));
 
   it('is the last saved text each time', async () => {
@@ -136,8 +135,8 @@ describe('what a save says it started from', () => {
     type(result, 'mine, 2');
     await act(() => vi.advanceTimersByTimeAsync(1500));
     expect(starts()).toEqual([
-      { from: 'mine', body: 'mine, 1', replace: false },
-      { from: 'mine, 1', body: 'mine, 2', replace: false },
+      { from: 'mine', body: 'mine, 1' },
+      { from: 'mine, 1', body: 'mine, 2' },
     ]);
   });
 
@@ -168,7 +167,7 @@ describe('what a save says it started from', () => {
     act(() => result.current.reset(draft, 'mine'));
     type(result, 'mine (tidied) and typed');
     await act(() => vi.advanceTimersByTimeAsync(1500));
-    expect(starts()).toEqual([{ from: 'mine', body: 'mine (tidied) and typed', replace: false }]);
+    expect(starts()).toEqual([{ from: 'mine', body: 'mine (tidied) and typed' }]);
   });
 
   it('a new title alone sends the server’s text back untouched', async () => {
@@ -178,20 +177,21 @@ describe('what a save says it started from', () => {
     draft = { ...draft, title: 'Plan B' };
     act(() => result.current.bump());
     await act(() => vi.advanceTimersByTimeAsync(1500));
-    expect(starts()).toEqual([{ from: 'mine', body: 'mine', replace: false }]);
+    expect(starts()).toEqual([{ from: 'mine', body: 'mine' }]);
   });
 
-  it('only Overwrite with Local replaces; leaving with the banner up merges', async () => {
+  it('is the held version when the person overwrites it, and the last save when they just leave', async () => {
+    const theirs = { title: 'Plan', body: 'theirs' };
     const first = render();
     type(first.result, 'mine, edited');
-    act(() => first.result.current.hold(true));
+    act(() => first.result.current.hold(true, theirs));
     await act(() => first.result.current.flush({ overwrite: true }));
     draft = { title: 'Plan', body: 'mine' };
     const second = render();
     type(second.result, 'mine, edited');
-    act(() => second.result.current.hold(true));
+    act(() => second.result.current.hold(true, theirs));
     second.unmount();
     await act(() => vi.advanceTimersByTimeAsync(0));
-    expect(starts().map((s) => s.replace)).toEqual([true, false]);
+    expect(starts().map((s) => s.from)).toEqual(['theirs', 'mine']);
   });
 });

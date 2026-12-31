@@ -3949,9 +3949,10 @@ notes.MapPut("/{id}", async (
         if (state.TryGet(uid, pathNow, out var priorNow) && priorNow is not null) prior = priorNow;
         if (prior is { Secure: true } && !wasSecure) note.Secure = true;
     }
-    else if (from is not null)
+    else
     {
-        prior = null;
+        priorPath = null;
+        if (from is not null) prior = null;
     }
 
     var saveOutcome = prior is null ? SaveOutcome.Restored : SaveOutcome.Saved;
@@ -4010,7 +4011,7 @@ notes.MapPut("/{id}", async (
             snapshots.SetLabel(noteSnapDir, version, kind, int.Parse(uid));
         }
     }
-    else
+    else if (priorPath is not null)
     {
         await snapshots.CaptureAsync(noteSnapDir, path, ct, force: forceSnapshot);
     }
@@ -4022,7 +4023,8 @@ notes.MapPut("/{id}", async (
             state, writeRing, loggerFactory.CreateLogger("NoteFileNamer"));
 
     writeRing.Mark(path); // log self-write before touching disk (loop prevention)
-    await storage.WriteAsync(path, note, ct);
+    if (priorPath is not null) await storage.WriteAsync(path, note, ct);
+    else path = await NoteFileNamer.CreateAsync(vault.UserNotesDir(uid), desiredName, note, storage, writeRing, ct);
     snapshots.RememberSaved(noteSnapDir, path, writer);
     state.Upsert(uid, path, note);
     search.IndexNote(uid, note); // watcher skips our own write echo, so index here
@@ -4190,17 +4192,19 @@ notes.MapDelete("/{id}", async (
     SearchIndexService search,
     EmbeddingService embeddings,
     ICollabEngine collab,
+    NoteWriteLocks writeLocks,
     CollabStateStore collabStates,
     IHubContext<NotesHub> hub,
     HttpContext http,
     CancellationToken ct) =>
 {
     var uid = Uid(user);
-    var path = state.PathFor(uid, id);
-    if (path is null) return Results.NotFound();
+    if (state.PathFor(uid, id) is null) return Results.NotFound();
 
     // Anyone still in the note's live room is sent away; nothing is saved.
     await collab.CloseAsync(uid, id, flush: false, ct);
+    using var writeLock = await writeLocks.AcquireAsync(uid, id, ct);
+    if (state.PathFor(uid, id) is not { } path) return Results.NotFound();
     collabStates.Delete(uid, id);
 
     writeRing.Mark(path); // watcher ignores the delete echo
@@ -4230,6 +4234,8 @@ notes.MapPost("/{id}/trash", async (
     // A live room saves what everyone typed, then closes: nothing is lost.
     await collab.CloseAsync(uid, id, flush: true, ct);
     using var writeLock = await writeLocks.AcquireAsync(uid, id, ct);
+    path = state.PathFor(uid, id);
+    if (path is null) return Results.NotFound();
     note = await storage.ReadAsync(path, ct) ?? note;
 
     note.Trashed = true;
@@ -4253,6 +4259,8 @@ notes.MapPost("/{id}/untrash", async (
     var path = state.PathFor(uid, id);
     if (path is null || !state.TryGet(uid, path, out var note) || note is null) return Results.NotFound();
     using var writeLock = await writeLocks.AcquireAsync(uid, id, ct);
+    path = state.PathFor(uid, id);
+    if (path is null) return Results.NotFound();
     note = await storage.ReadAsync(path, ct) ?? note;
 
     note.Trashed = false;
@@ -4316,6 +4324,13 @@ notes.MapPost("/bulk", async (
                 continue;
             }
             await collab.CloseAsync(uid, id, flush: false, ct);
+            using var deleteLock = await writeLocks.AcquireAsync(uid, id, ct);
+            path = state.PathFor(uid, id);
+            if (path is null || !state.TryGet(uid, path, out var now) || now is not { Trashed: true })
+            {
+                results.Add(new { id, status = path is null ? "notFound" : "notTrashed" });
+                continue;
+            }
             collabStates.Delete(uid, id);
             writeRing.Mark(path);
             if (File.Exists(path)) File.Delete(path);
@@ -4332,6 +4347,12 @@ notes.MapPost("/bulk", async (
         // re-reads the body under the note's write lock (see NoteWriteLocks).
         if (action == "trash") await collab.CloseAsync(uid, id, flush: true, ct);
         using var writeLock = await writeLocks.AcquireAsync(uid, id, ct);
+        path = state.PathFor(uid, id);
+        if (path is null)
+        {
+            results.Add(new { id, status = "notFound" });
+            continue;
+        }
         note = await storage.ReadAsync(path, ct) ?? note;
 
         var before = (note.Pinned, note.Archived, note.Trashed);
@@ -4644,7 +4665,7 @@ categories.MapPost("/", (CategoryWrite body, ClaimsPrincipal user, CategoryStore
 // (snapshotted first, like any edit, so it can be recovered from history).
 categories.MapDelete("/{name}", async (
     string name, bool? fromNotes, ClaimsPrincipal user, CategoryStore store, VaultState state,
-    MarkdownStorageService storage, WriteRing writeRing, SearchIndexService search, SnapshotService snapshots,
+    MarkdownStorageService storage, WriteRing writeRing, SearchIndexService search, SnapshotService snapshots, NoteWriteLocks writeLocks,
     IHubContext<NotesHub> hub, IConfiguration config, IHostEnvironment env, ILoggerFactory loggerFactory,
     CancellationToken ct) =>
 {
@@ -4655,10 +4676,11 @@ categories.MapDelete("/{name}", async (
     {
         var snapRoot = PapyraPaths.UserSnapshotsDir(config, env.ContentRootPath, uid);
         var logger = loggerFactory.CreateLogger("PathGuard");
-        foreach (var note in state.SnapshotAll(uid).Where(n => n.Tags.Any(t => string.Equals(t, name, StringComparison.OrdinalIgnoreCase))))
+        foreach (var tagged in state.SnapshotAll(uid).Where(n => n.Tags.Any(t => string.Equals(t, name, StringComparison.OrdinalIgnoreCase))))
         {
-            var path = state.PathFor(uid, note.Id);
-            if (path is null) continue;
+            using var writeLock = await writeLocks.AcquireAsync(uid, tagged.Id, ct);
+            var path = state.PathFor(uid, tagged.Id);
+            if (path is null || await storage.ReadAsync(path, ct) is not { } note || note.Id != tagged.Id) continue;
             await snapshots.CaptureAsync(PathGuard.ResolveAndVerify(snapRoot, note.Id, logger), path, ct);
             note.Tags = note.Tags.Where(t => !string.Equals(t, name, StringComparison.OrdinalIgnoreCase)).ToList();
             note.Updated = DateTime.UtcNow;
@@ -5291,9 +5313,6 @@ notes.MapPost("/{id}/restore/{snapshotId}", async (
         return Results.Json(new { error = "Unlock required.", code = "locked" },
             statusCode: StatusCodes.Status401Unauthorized);
 
-    var path = state.PathFor(uid, id)
-        ?? PathGuard.ResolveAndVerify(vault.UserNotesDir(uid), $"{id}.md", logger);
-
     // Archive the current revision first so the restore itself is reversible, then
     // atomically swap the snapshot in. Log the self-write so the watcher ignores it.
     // Forced past the throttle: a restore minutes after the last snapshot used to
@@ -5310,6 +5329,8 @@ notes.MapPost("/{id}/restore/{snapshotId}", async (
     string? undoId;
     using (await writeLocks.AcquireAsync(uid, id, ct))
     {
+        var path = state.PathFor(uid, id)
+            ?? PathGuard.ResolveAndVerify(vault.UserNotesDir(uid), $"{id}.md", logger);
         undoId = await snapshots.CaptureAsync(noteSnapDir, path, ct, force: true);
         await collabStates.AttributeSnapshotAsync(snapshots, uid, id, noteSnapDir, undoId, ct);
 
@@ -5360,11 +5381,12 @@ notes.MapPost("/{id}/snapshots", async (
     if (!PathGuard.IsValidNoteId(id))
         return Results.BadRequest(new { error = "Invalid note id." });
     var uid = Uid(user);
-    if (state.PathFor(uid, id) is not { } path) return Results.NotFound();
+    if (state.PathFor(uid, id) is null) return Results.NotFound();
 
     var snapRoot = PapyraPaths.UserSnapshotsDir(config, env.ContentRootPath, uid);
     var noteSnapDir = PathGuard.ResolveAndVerify(snapRoot, id, loggerFactory.CreateLogger("PathGuard"));
     using var writeLock = await writeLocks.AcquireAsync(uid, id, ct);
+    if (state.PathFor(uid, id) is not { } path) return Results.NotFound();
     var live = await storage.ReadAsync(path, ct);
     if (live is null) return Results.NotFound();
 
@@ -5453,6 +5475,7 @@ conflicts.MapPost("/{id}/resolve", async (
     WriteRing writeRing,
     SearchIndexService search,
     SnapshotService snapshots,
+    NoteWriteLocks writeLocks,
     VaultObserverOptions vault,
     IConfiguration config,
     IHostEnvironment env,
@@ -5483,6 +5506,7 @@ conflicts.MapPost("/{id}/resolve", async (
         var copy = await storage.ReadAsync(conflictPath, ct);
         if (copy is not null)
         {
+            using var writeLock = await writeLocks.AcquireAsync(uid, keep == "right" ? c.ParentId : id, ct);
             var targetPath = keep == "right"
                 ? state.PathFor(uid, c.ParentId) ?? PathGuard.ResolveAndVerify(notesDir, c.ParentRelativePath, logger)
                 : PathGuard.ResolveAndVerify(notesDir, $"{Guid.NewGuid()}.md", logger);

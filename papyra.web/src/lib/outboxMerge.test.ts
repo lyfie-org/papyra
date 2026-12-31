@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergeJournalWrite, mergeNoteWrite } from './outboxMerge';
+import { dropDay, mergeJournalWrite, mergeNoteWrite, settleDay } from './outboxMerge';
 import type { JournalWriteEntry, OutboxEntry } from './outbox';
 
 const note = (body: string, over: Partial<OutboxEntry> = {}): OutboxEntry => ({
@@ -22,6 +22,13 @@ describe('mergeNoteWrite', () => {
     expect(merged.collab).toBeUndefined();
   });
 
+  it('sends what another tab wrote before the text that replaces it', () => {
+    const theirs = note('theirs');
+    const merged = mergeNoteWrite(theirs, note('mine', { from: theirs.payload, forceSnapshot: true }));
+    expect(merged.earlier?.map((step) => [step.payload.body, step.aside])).toEqual([['theirs', true]]);
+    expect(merged.payload.body).toBe('mine');
+  });
+
   it('clears an earlier refusal', () => {
     expect(mergeNoteWrite(note('a', { refused: { status: 400, reason: null, at: '1' } }), note('b')).refused).toBeUndefined();
   });
@@ -39,5 +46,43 @@ describe('mergeJournalWrite', () => {
 
   it('takes the newer base when the writer chose to replace what is there', () => {
     expect(mergeJournalWrite(day({ body: 'a' }, { baseHash: 'one' }), day({ body: 'a' }, { baseHash: 'two' }), true).baseHash).toBe('two');
+  });
+
+  const other = day({ body: 'other tab', mood: 2 }, { baseHash: 'one', rev: 'other' });
+  const mine = day({ body: 'mine' }, { baseHash: 'one', rev: 'mine', from: 'read' });
+
+  it('keeps the text of another tab as a step of its own', () => {
+    expect(mergeJournalWrite(other, mine, false)).toMatchObject({
+      rev: 'mine', baseHash: 'one', patch: { body: 'mine', mood: 2 }, earlier: [{ body: 'other tab', baseHash: 'one', rev: 'other' }],
+    });
+  });
+
+  it('replaces the text an edit was made on, wherever it waits', () => {
+    expect(mergeJournalWrite(mine, day({ body: 'mine, 2' }, { from: 'mine' }), false).earlier).toBeUndefined();
+    const both = mergeJournalWrite(mine, day({ body: 'other tab' }, { from: 'read', rev: 'other' }), false);
+    const more = mergeJournalWrite(both, day({ body: 'mine, 2' }, { from: 'mine', rev: 'more' }), false);
+    expect(more.earlier?.map((step) => step.body)).toEqual(['other tab']);
+    expect(more.patch.body).toBe('mine, 2');
+  });
+
+  it('keeps every waiting text when only the mood changes', () => {
+    const both = mergeJournalWrite(other, mine, false);
+    expect(mergeJournalWrite(both, day({ mood: 5 }), false)).toMatchObject({ patch: { body: 'mine', mood: 5 }, earlier: [{ body: 'other tab' }] });
+  });
+
+  it('lets go only of the text that was sent', () => {
+    const both = mergeJournalWrite(other, mine, false);
+    const after = settleDay(both, 'other', 'two');
+    expect(after).toMatchObject({ rev: 'mine', baseHash: 'one' });
+    expect(after?.earlier).toBeUndefined();
+    expect(settleDay(after!, 'mine', 'three')).toBeNull();
+  });
+
+  it('drops only the text the writer gave up', () => {
+    const both = mergeJournalWrite(other, mine, false);
+    expect(dropDay(both, 'mine')).toMatchObject({ patch: { body: 'other tab', mood: 2 }, rev: 'other' });
+    expect(dropDay(both, 'other tab')).toMatchObject({ patch: { body: 'mine' }, rev: 'mine' });
+    expect(dropDay(both, 'neither')).toBeUndefined();
+    expect(dropDay(day({ body: 'mine' }), 'mine')).toBeNull();
   });
 });

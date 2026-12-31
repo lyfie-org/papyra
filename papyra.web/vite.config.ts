@@ -22,16 +22,20 @@ import react from '@vitejs/plugin-react';
  *    and which the demo's `noindex` makes moot.
  */
 function demoBuild(): Plugin {
+  let out = '';
   return {
     name: 'papyra-demo-build',
     apply: 'build',
+
+    configResolved(config) {
+      out = resolve(config.root, config.build.outDir);
+    },
 
     transformIndexHtml(html) {
       return html.replace('</head>', '  <meta name="robots" content="noindex" />\n  </head>');
     },
 
     closeBundle() {
-      const out = resolve(import.meta.dirname, '../papyra.app/public/demo');
       copyFileSync(resolve(out, 'index.html'), resolve(out, '404.html'));
       // public/sw.js is copied verbatim by Vite, but the demo never registers it
       // (see main.tsx). Shipping a worker nothing installs is dead weight at

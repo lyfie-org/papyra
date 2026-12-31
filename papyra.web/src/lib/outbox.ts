@@ -1,5 +1,5 @@
 import { queueOwner } from './queueOwner';
-import { attemptNote, mergeJournalWrite, mergeNoteWrite, refuseNote, settleNote } from './outboxMerge';
+import { attemptNote, dropDay, mergeJournalWrite, mergeNoteWrite, refuseNote, settleDay, settleNote } from './outboxMerge';
 import { uuid } from './uuid';
 
 export interface NoteWritePayload {
@@ -50,7 +50,6 @@ export interface OutboxEntry extends Queued, NoteStep {
   id: string;
   attempted?: boolean;
   earlier?: NoteStep[];
-  replace?: boolean;
   withheld?: boolean;
   /** `updated` of the server revision this edit was based on (ISO), if known. */
   base?: string;
@@ -66,12 +65,21 @@ export interface OutboxEntry extends Queued, NoteStep {
   forceSnapshot?: boolean;
 }
 
+export interface JournalStep {
+  body: string;
+  baseHash?: string;
+  rev?: string;
+}
+
 export interface JournalWriteEntry extends Queued {
   date: string;
   /** Absent fields keep what the server has. */
   patch: { body?: string; mood?: number | null; tags?: string[] };
   /** The ETag (body hash) this edit was made against, if the day existed. */
   baseHash?: string;
+  forceSnapshot?: boolean;
+  from?: string;
+  earlier?: JournalStep[];
 }
 
 export interface WriteCounts { waiting: number; refused: number }
@@ -254,11 +262,7 @@ export async function pendingJournalWrite(date: string): Promise<JournalWriteEnt
 }
 
 export async function settleJournalWrite(date: string, rev: string | undefined, baseHash?: string): Promise<void> {
-  await change<JournalWriteEntry>(DAYS, date, (now) => {
-    if (!now) return undefined;
-    if (now.rev === rev) return null;
-    return baseHash ? { ...now, baseHash } : undefined;
-  });
+  await change<JournalWriteEntry>(DAYS, date, (now) => settleDay(now, rev, baseHash));
 }
 
 export async function refuseJournalWrite(date: string, rev: string | undefined, refused: Refusal): Promise<void> {
@@ -267,6 +271,10 @@ export async function refuseJournalWrite(date: string, rev: string | undefined, 
 
 export async function retryJournalWrite(date: string): Promise<void> {
   await change<JournalWriteEntry>(DAYS, date, retry<JournalWriteEntry>);
+}
+
+export async function dropJournalText(date: string, body: string): Promise<void> {
+  await change<JournalWriteEntry>(DAYS, date, (now) => dropDay(now, body));
 }
 
 export async function removeJournalWrite(date: string): Promise<void> {

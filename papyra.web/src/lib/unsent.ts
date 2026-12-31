@@ -39,7 +39,7 @@ export async function listUnsent(): Promise<UnsentItem[]> {
   for (const e of await pendingJournalWrites()) {
     const hidden = !!e.locked && !open;
     items.push({
-      kind: 'journal', id: e.date, title: e.date, text: hidden ? null : e.patch.body ?? null, hidden,
+      kind: 'journal', id: e.date, title: e.date, text: hidden || e.patch.body === undefined ? null : [...(e.earlier ?? []).map((step) => step.body), e.patch.body].join('\n\n'), hidden,
       queuedAt: e.queuedAt, refused: e.refused,
     });
   }

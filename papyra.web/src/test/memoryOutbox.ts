@@ -1,5 +1,5 @@
 import type { JournalWriteEntry, OutboxEntry, Refusal } from '../lib/outbox';
-import { attemptNote, mergeJournalWrite, mergeNoteWrite, refuseNote, settleNote } from '../lib/outboxMerge';
+import { attemptNote, dropDay, mergeJournalWrite, mergeNoteWrite, refuseNote, settleDay, settleNote } from '../lib/outboxMerge';
 
 export const notes = new Map<string, OutboxEntry>();
 export const days = new Map<string, JournalWriteEntry>();
@@ -7,6 +7,11 @@ export const days = new Map<string, JournalWriteEntry>();
 function apply(id: string, next: OutboxEntry | null | undefined) {
   if (next === null) notes.delete(id);
   else if (next) notes.set(id, next);
+}
+
+function applyDay(date: string, next: JournalWriteEntry | null | undefined) {
+  if (next === null) days.delete(date);
+  else if (next) days.set(date, next);
 }
 
 export const memoryOutbox = {
@@ -40,11 +45,9 @@ export const memoryOutbox = {
   pendingJournalWrite: async (date: string) => days.get(date),
   pendingJournalWrites: async () => [...days.values()].sort((a, b) => a.queuedAt.localeCompare(b.queuedAt)),
   settleJournalWrite: async (date: string, rev: string | undefined, baseHash?: string) => {
-    const now = days.get(date);
-    if (!now) return;
-    if (now.rev === rev) days.delete(date);
-    else if (baseHash) days.set(date, { ...now, baseHash });
+    applyDay(date, settleDay(days.get(date), rev, baseHash));
   },
+  dropJournalText: async (date: string, body: string) => { applyDay(date, dropDay(days.get(date), body)); },
   refuseJournalWrite: async (date: string, rev: string | undefined, refused: Refusal) => {
     const now = days.get(date);
     if (now && now.rev === rev) days.set(date, { ...now, refused });

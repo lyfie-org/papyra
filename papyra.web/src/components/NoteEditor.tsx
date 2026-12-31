@@ -576,7 +576,7 @@ export default function NoteEditor({ note, isDraft = false }: { note: Note; isDr
     // Dirty: protect the caret, surface the conflict for the user to resolve —
     // and stop autosave writing the draft over the revision meanwhile.
     shown.current = { id: note.id, ...incoming };
-    hold(true);
+    hold(true, incoming);
     setPending(incoming);
   }, [note, isDirty, applyRemote, savedRef, originRef, getDraft, history, collabLive, reset, hold, quietTick]);
 

@@ -7,7 +7,7 @@ import type {
   JournalEntry, JournalPatch, JournalPrefs, JournalPrefsPatch, JournalRange, JournalStats, JournalSummary, JournalTemplate, JournalToday,
 } from '../types/journal';
 import {
-  pendingJournalWrite, pendingJournalWrites, queueJournalWrite, refuseJournalWrite, removeJournalWrite,
+  dropJournalText, pendingJournalWrite, pendingJournalWrites, queueJournalWrite, refuseJournalWrite,
   settleJournalWrite, writtenElsewhere, type JournalWriteEntry,
 } from './outbox';
 import { mergeJournalWrite } from './outboxMerge';
@@ -112,6 +112,7 @@ export type SaveResult =
 export interface SaveOptions {
   /** The ETag the day was read with — the revision this edit is made against. */
   baseHash?: string | null;
+  from?: string;
   /** Archive the revision this write replaces, even inside the history throttle. */
   forceSnapshot?: boolean;
   unlockToken?: string | null;
@@ -139,6 +140,18 @@ function putDay(
   });
 }
 
+async function sendEarlier(
+  entry: JournalWriteEntry, timeout: number, keep?: string, unlockToken?: string | null,
+): Promise<Response | undefined> {
+  for (const { body, baseHash, rev } of entry.earlier ?? []) {
+    let res = await putDay(entry.date, { body }, baseHash, true, timeout, unlockToken);
+    if (res.status === 412) res = await putDay(entry.date, { body }, undefined, true, timeout, unlockToken);
+    if (!res.ok) return res;
+    if (rev !== keep) await settleJournalWrite(entry.date, rev);
+  }
+  return undefined;
+}
+
 /**
  * Save a day. 'saved' when the API took it; 'queued' when it waits here for
  * later (offline, unreachable, session lapsed); 'stale' when the server moved on
@@ -157,6 +170,8 @@ export async function saveEntry(date: string, patch: JournalPatch, opts: SaveOpt
   const fresh: JournalWriteEntry = {
     date, patch: text, baseHash: hashOf(opts.baseHash), queuedAt: new Date().toISOString(), rev: uuid(),
     ...(locked ? { locked: true } : {}),
+    ...(force ? { forceSnapshot: true } : {}),
+    ...(opts.from !== undefined && body !== undefined ? { from: opts.from } : {}),
   };
   let stored = plain && !locked && await queueJournalWrite(fresh, force).then(() => true, () => false);
 
@@ -174,6 +189,7 @@ export async function saveEntry(date: string, patch: JournalPatch, opts: SaveOpt
     const waiting = await pendingJournalWrite(date).catch(() => undefined);
     if (stored && !waiting) {
       const now = await fetchEntry(date);
+      if (body !== undefined && !now.entry.locked && now.entry.body.trim() !== body.trim()) return { status: 'stale', body: now.entry.body, etag: now.etag };
       return { status: 'saved', entry: now.entry, etag: now.etag };
     }
     const sending = stored && waiting ? waiting : mergeJournalWrite(waiting, fresh, force);
@@ -185,7 +201,8 @@ export async function saveEntry(date: string, patch: JournalPatch, opts: SaveOpt
 
     let res: Response;
     try {
-      res = await putDay(date, { ...patch, ...sending.patch } as JournalPatch, sending.baseHash, force, SAVE_TIMEOUT_MS, opts.unlockToken);
+      res = await sendEarlier(sending, SAVE_TIMEOUT_MS, waiting?.rev === sending.rev ? undefined : waiting?.rev, opts.unlockToken)
+        ?? await putDay(date, { ...patch, ...sending.patch } as JournalPatch, sending.baseHash, !!sending.forceSnapshot, SAVE_TIMEOUT_MS, opts.unlockToken);
     } catch {
       return park();
     }
@@ -217,13 +234,14 @@ export async function saveEntry(date: string, patch: JournalPatch, opts: SaveOpt
     await settleJournalWrite(date, stored ? sending.rev : waiting?.rev, hashOf(etag)).catch(() => undefined);
     await refreshPending();
     if (!getSyncState().online) setSync({ online: true });
+    if (body !== undefined && sending.patch.body !== body) return { status: 'stale', body: sending.patch.body ?? '', etag };
     return { status: 'saved', entry: (await res.json()) as JournalEntry, etag };
   });
 }
 
 /** The writer chose the other device's text: their own unsent words for that day go. */
-export async function dropUnsentDay(date: string): Promise<void> {
-  await removeJournalWrite(date).catch(() => undefined);
+export async function dropUnsentDay(date: string, body: string): Promise<void> {
+  await dropJournalText(date, body).catch(() => undefined);
   await refreshPending();
 }
 
@@ -262,7 +280,8 @@ export async function flushJournalOutbox(): Promise<{ synced: number; conflicts:
       const entry = await pendingJournalWrite(date);
       if (!entry || entry.refused) return 'skipped';
       try {
-        let res = await putDay(date, entry.patch as JournalPatch, entry.baseHash, false, REPLAY_TIMEOUT_MS);
+        let res = await sendEarlier(entry, REPLAY_TIMEOUT_MS)
+          ?? await putDay(date, entry.patch as JournalPatch, entry.baseHash, !!entry.forceSnapshot, REPLAY_TIMEOUT_MS);
         if (res.status === 412) {
           res = await putDay(date, entry.patch as JournalPatch, undefined, true, REPLAY_TIMEOUT_MS);
           if (res.ok) conflicts.push(date);

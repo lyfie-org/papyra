@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Papyra.Api.Collab;
 using Papyra.Api.Data;
 using Papyra.Api.Hubs;
 using Papyra.Api.Models;
@@ -84,6 +85,7 @@ public sealed class MentionDeliveryIntegrationTests : IDisposable
             new MarkdownStorageService(),
             _vault,
             new WriteRing(new MemoryCache(new MemoryCacheOptions())),
+            new NoteWriteLocks(),
             _state,
             _sp.GetRequiredService<IHubContext<NotesHub>>(),
             // Unconfigured on purpose: these tests are about the cross-tenant

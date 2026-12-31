@@ -164,6 +164,34 @@ public static partial class NoteFileNamer
         return FreePath(dir, name, except: null);
     }
 
+    public static async Task<string> CreateAsync(
+        string dir, string? desiredBase, Note note, MarkdownStorageService storage, WriteRing writeRing, CancellationToken ct)
+    {
+        Directory.CreateDirectory(dir);
+        var path = NewPath(dir, desiredBase, note.Id);
+        for (; ; path = NewPath(dir, desiredBase, note.Id))
+        {
+            writeRing.Mark(path);
+            try
+            {
+                using var claim = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
+                break;
+            }
+            catch (IOException) when (File.Exists(path)) { }
+        }
+        try
+        {
+            await storage.WriteAsync(path, note, ct);
+        }
+        catch
+        {
+            writeRing.Mark(path);
+            if (new FileInfo(path) is { Exists: true, Length: 0 } empty) empty.Delete();
+            throw;
+        }
+        return path;
+    }
+
     /// <summary>An id (the note's own, or GUID-shaped) or already in slug form.</summary>
     public static bool IsPapyraName(string stem, string noteId) =>
         string.Equals(stem, noteId, StringComparison.OrdinalIgnoreCase)

@@ -17,6 +17,7 @@ public sealed class OtherDevicesTests : IAsyncLifetime
     private sealed class Recorder : IHubContext<NotesHub>, IHubClients
     {
         public ConcurrentQueue<string> Told { get; } = new();
+        public bool Stuck { get; set; }
 
         private sealed class To(Recorder recorder, string who) : IClientProxy
         {
@@ -24,7 +25,7 @@ public sealed class OtherDevicesTests : IAsyncLifetime
             {
                 var id = JsonSerializer.SerializeToElement(args[0], JsonSerializerOptions.Web).GetProperty("id").GetString();
                 recorder.Told.Enqueue($"{method} {id} > {who}");
-                return Task.CompletedTask;
+                return recorder.Stuck ? new TaskCompletionSource().Task : Task.CompletedTask;
             }
         }
 
@@ -100,6 +101,14 @@ public sealed class OtherDevicesTests : IAsyncLifetime
     {
         _client.DefaultRequestHeaders.Remove("X-Papyra-Connection");
         await ToldAsync("NoteCreated n1 > user 1", () => SaveAsync("one"));
+    }
+
+    [Fact]
+    public async Task ADeviceThatStopsListeningNeverHoldsUpASave()
+    {
+        _hub.Stuck = true;
+        var res = await SaveAsync("one").WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
     }
 
     [Fact]

@@ -293,7 +293,10 @@ public sealed partial class JournalService(
         var snapRoot = PapyraPaths.UserSnapshotsDir(config, env.ContentRootPath, uid);
         var noteSnapDir = PathGuard.ResolveAndVerify(snapRoot, id, lf.CreateLogger("PathGuard"));
         if (prior is not null)
-            await snapshots.CaptureAsync(noteSnapDir, path, ct, force: w.ForceSnapshot || snapshots.IsForeign(noteSnapDir, path));
+        {
+            var unseen = w.Transform is null && w.BaseHash is null && body != priorBody;
+            await snapshots.CaptureAsync(noteSnapDir, path, ct, force: w.ForceSnapshot || unseen || snapshots.IsForeign(noteSnapDir, path));
+        }
 
         writeRing.Mark(path);
         await storage.WriteAsync(path, note, ct);

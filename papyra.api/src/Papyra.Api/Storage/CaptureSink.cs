@@ -137,8 +137,7 @@ public sealed class CaptureSink(
         {
             var fresh = NoteFileNamer.NewPath(notesDir, NoteFileNamer.DesiredBaseName(note), id);
             var path = PathGuard.ResolveAndVerify(notesDir, Path.GetFileName(fresh), loggers.CreateLogger("PathGuard"));
-            writeRing.Mark(path);
-            await storage.WriteAsync(path, note, ct);
+            path = await NoteFileNamer.CreateAsync(Path.GetDirectoryName(path)!, NoteFileNamer.DesiredBaseName(note), note, storage, writeRing, ct);
             state.Upsert(uid, path, note);
             search.IndexNote(uid, note);
             await CreditAsync(uid, id, path, actor, ct);

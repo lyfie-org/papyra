@@ -33,7 +33,7 @@ internal static class TestAuth
         var me = await client.GetFromJsonAsync<JsonElement>("/api/auth/me");
         if (me.GetProperty("totpEnabled").GetBoolean()) return;
         var secret = SecretFor(me.GetProperty("username").GetString()!);
-        var res = await client.PostAsJsonAsync("/api/auth/totp", new { secret, code = await FreshCodeAsync(secret, -1), password });
+        var res = await WithPreviousCodeAsync(secret, code => client.PostAsJsonAsync("/api/auth/totp", new { secret, code, password }));
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
     }
 
@@ -72,7 +72,8 @@ internal static class TestAuth
         {
             await client.GetAsync("/health"); // start the app first, so the code can't go stale while it boots
             var secret = SecretFor(body.Username ?? string.Empty);
-            body = body with { TotpSecret = secret, TotpCode = await FreshCodeAsync(secret, -1) };
+            return await WithPreviousCodeAsync(secret, code =>
+                client.PostAsJsonAsync("/api/auth/setup", body with { TotpSecret = secret, TotpCode = code }));
         }
         return await client.PostAsJsonAsync("/api/auth/setup", body);
     }
@@ -138,18 +139,14 @@ internal static class TestAuth
     }
 
     // The previous step's code is only good until this step ends. Under a busy
-    // parallel run a request can take seconds, so don't start one in a step's
-    // last few seconds — wait for the next.
-    private static async Task<string> FreshCodeAsync(string secret, int offsetSteps)
+    // parallel run a request can outlast it: if the clock moved on, send a new code.
+    private static async Task<HttpResponseMessage> WithPreviousCodeAsync(string secret, Func<string, Task<HttpResponseMessage>> send)
     {
-        await WaitOutStepEndAsync();
-        return Totp.CodeAt(Totp.Base32Decode(secret), Totp.StepAt(DateTimeOffset.UtcNow) + offsetSteps);
-    }
-
-    private static async Task WaitOutStepEndAsync()
-    {
-        var into = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() % (Totp.StepSeconds * 1000L);
-        var left = Totp.StepSeconds * 1000L - into;
-        if (left < 6000) await Task.Delay(TimeSpan.FromMilliseconds(left + 50));
+        for (var attempt = 1; ; attempt++)
+        {
+            var step = Totp.StepAt(DateTimeOffset.UtcNow);
+            var res = await send(Totp.CodeAt(Totp.Base32Decode(secret), step - 1));
+            if (res.IsSuccessStatusCode || attempt == 3 || Totp.StepAt(DateTimeOffset.UtcNow) == step) return res;
+        }
     }
 }

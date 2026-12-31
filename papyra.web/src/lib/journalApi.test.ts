@@ -142,7 +142,44 @@ describe('fetchEntry', () => {
   });
 });
 
+describe('two tabs on one day', () => {
+  const sent = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'PUT')
+    .map(([, init]) => [JSON.parse(init.body).body, init.headers['X-Papyra-Snapshot'] ?? null]);
+  const offlineInBoth = async () => {
+    setSync({ online: false });
+    await saveEntry('2026-10-25', { body: 'read, one' }, { baseHash: 'h', from: 'read' });
+    await saveEntry('2026-10-25', { body: 'read, two' }, { baseHash: 'h', from: 'read' });
+    setSync({ online: true });
+  };
+
+  it('sends both texts, so the first is in History', async () => {
+    await offlineInBoth();
+    fetchMock.mockImplementation(async () => json(entry()));
+    expect((await flushJournalOutbox()).synced).toBe(1);
+    expect(sent().map(([body]) => body)).toEqual(['read, one', 'read, two']);
+    expect(sent()[0][1]).toBe('force');
+    expect(queue.size).toBe(0);
+  });
+
+  it('keeps both when the server goes away in between', async () => {
+    await offlineInBoth();
+    fetchMock.mockRejectedValue(new TypeError('gone'));
+    await flushJournalOutbox();
+    expect(queue.get('2026-10-25')).toMatchObject({ patch: { body: 'read, two' }, earlier: [{ body: 'read, one' }] });
+  });
+});
+
 describe('flushJournalOutbox', () => {
+  it('still asks for the replaced text to be kept when “overwrite” was chosen offline', async () => {
+    setSync({ online: false });
+    await saveEntry('2026-10-25', { body: 'mine' }, { baseHash: 'theirs', forceSnapshot: true });
+    await saveEntry('2026-10-25', { body: 'mine, more' }, { baseHash: 'theirs' });
+    setSync({ online: true });
+    fetchMock.mockResolvedValue(json(entry()));
+    expect((await flushJournalOutbox()).synced).toBe(1);
+    expect(fetchMock.mock.calls[0][1].headers['X-Papyra-Snapshot']).toBe('force');
+  });
+
   it('replays queued days oldest first and empties the queue', async () => {
     queue.set('2026-10-24', { date: '2026-10-24', patch: { body: 'a' }, queuedAt: '1' });
     queue.set('2026-10-25', { date: '2026-10-25', patch: { body: 'b' }, queuedAt: '2' });

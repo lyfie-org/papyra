@@ -11,7 +11,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "check:a11y": "node scripts/check-a11y.mjs",
-    "check:editor": "node scripts/check-editor-e2e.mjs"
+    "check:editor": "node scripts/check-editor-e2e.mjs",
+    "check:sync": "node scripts/check-sync.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

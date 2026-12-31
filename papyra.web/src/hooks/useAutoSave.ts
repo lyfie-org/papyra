@@ -62,6 +62,7 @@ export function useAutoSave(
   // (Overwrite with Local, or closing with the banner up) asks the server to
   // archive the revision first, so History keeps it whatever the throttle says.
   const held = useRef(false);
+  const theirs = useRef<Draft | undefined>(undefined);
 
   /**
    * `overwrite`: write even if the draft matches the last save — the person chose
@@ -84,7 +85,8 @@ export function useAutoSave(
     const draft = (getSaveDraft ?? getDraft)();
     const overwriting = held.current;
 
-    const start: EditStart = isNew?.() ? 'new' : { ...note, title: saved.current.title, body: origin.current };
+    const from = (opts?.overwrite && overwriting && theirs.current) || { title: saved.current.title, body: origin.current };
+    const start: EditStart = isNew?.() ? 'new' : { ...note, title: from.title, body: from.body };
     const text = draft.body === saved.current.body ? origin.current : draft.body;
 
     const before = { saved: saved.current, origin: origin.current };
@@ -107,7 +109,7 @@ export function useAutoSave(
         body: text,
       },
       start,
-      { collab: !!isCollab?.(), forceSnapshot: overwriting, locked: !!note.secure, replace: !!opts?.overwrite && overwriting },
+      { collab: !!isCollab?.(), forceSnapshot: overwriting, locked: !!note.secure },
     ).catch((err: unknown) => {
       if (saved.current === draft) {
         saved.current = before.saved;
@@ -147,8 +149,9 @@ export function useAutoSave(
 
   // Hold (or release) autosave over a revision the editor hasn't adopted. Holding
   // also cancels a save already scheduled from keystrokes typed just before.
-  const hold = useCallback((on: boolean) => {
+  const hold = useCallback((on: boolean, version?: Draft) => {
     held.current = on;
+    theirs.current = on ? version : undefined;
     if (on) {
       if (timer.current) clearTimeout(timer.current);
       timer.current = null;

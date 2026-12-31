@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Papyra.Api.Collab;
 using Papyra.Api.Data;
 
 namespace Papyra.Api.Storage;
@@ -23,13 +24,15 @@ public sealed class BlockAnchorCleanup
     private readonly VaultState _state;
     private readonly MarkdownStorageService _storage;
     private readonly WriteRing _writeRing;
+    private readonly NoteWriteLocks _writeLocks;
 
-    public BlockAnchorCleanup(IServiceScopeFactory scopes, VaultState state, MarkdownStorageService storage, WriteRing writeRing)
+    public BlockAnchorCleanup(IServiceScopeFactory scopes, VaultState state, MarkdownStorageService storage, WriteRing writeRing, NoteWriteLocks writeLocks)
     {
         _scopes = scopes;
         _state = state;
         _storage = storage;
         _writeRing = writeRing;
+        _writeLocks = writeLocks;
     }
 
     /// <summary>Anchor ids still in use: referenced by any note, or held by a block grant.</summary>
@@ -54,13 +57,15 @@ public sealed class BlockAnchorCleanup
         var changed = 0;
         foreach (var uid in _state.Users)
         {
-            foreach (var note in _state.SnapshotAll(uid))
+            foreach (var known in _state.SnapshotAll(uid))
             {
                 ct.ThrowIfCancellationRequested();
+                if (BlockResolver.StripAnchors(known.Body, keep) == known.Body) continue;
+                using var writeLock = await _writeLocks.AcquireAsync(uid, known.Id, ct);
+                var path = _state.PathFor(uid, known.Id);
+                if (path is null || await _storage.ReadAsync(path, ct) is not { } note || note.Id != known.Id) continue;
                 var cleaned = BlockResolver.StripAnchors(note.Body, keep);
-                if (ReferenceEquals(cleaned, note.Body) || cleaned == note.Body) continue;
-                var path = _state.PathFor(uid, note.Id);
-                if (path is null || !File.Exists(path)) continue;
+                if (cleaned == note.Body) continue;
 
                 var modified = File.GetLastWriteTimeUtc(path);
                 note.Body = cleaned;
