@@ -10,6 +10,15 @@ release that remains.
 
 <!-- new releases are inserted directly below this line -->
 
+## [1.3.1] - 2026-12-31
+
+- docs: update the v1.3.1 release notes (43dfb3e)
+- fix(sync): keep every text when tabs, devices and clean-ups collide (bfd03bf)
+- feat(sync): merge edits from two devices in the web app (247c537)
+- feat(sync): merge edits made from an older version of a note (cab83de)
+- fix(sync): never drop an edit the server has not confirmed (879c24d)
+- ci(discord): turn the HTML in release notes into Markdown before posting (6333977)
+
 ## [1.3.0] - 2026-12-28
 
 - fix(site): keep the demo out of search and tidy search metadata (4c5195a)
