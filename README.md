@@ -163,7 +163,7 @@ Stuck? Try [Troubleshooting](https://papyra.app/docs/troubleshooting/), or ask i
 
 Papyra is a [Lyfie](https://www.lyfie.org) project, made alongside [luthor](https://www.luthor.fyi), the editor it is built on.
 
-Built with love by developers, with AI assistance. [How it's made](https://www.lyfie.org/manifesto/#how-its-made)
+Built with love by an engineer, with AI assistance. [How it's made](https://www.lyfie.org/manifesto/#how-its-made)
 
 ## Star history
 

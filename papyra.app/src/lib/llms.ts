@@ -43,7 +43,7 @@ async function intro(): Promise<string> {
     'It works like Google Keep, with colourful note cards on a desk, and also has wiki features: links, backlinks, search, history and live collaboration.',
     'Every note is an ordinary Markdown file on the user’s own server, so nothing is locked in.',
     '',
-    `- Built with love by developers, with AI assistance. How it's made: https://www.lyfie.org/manifesto/#how-its-made`,
+    `- Built with love by an engineer, with AI assistance. How it's made: https://www.lyfie.org/manifesto/#how-its-made`,
     `- Website: ${SITE_URL}`,
     `- Live demo (runs entirely in the browser, no sign-up): ${SITE_URL}/demo/`,
     `- Source code: ${GITHUB_URL} (${LICENSE})`,

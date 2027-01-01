@@ -34,5 +34,5 @@ Allow: /
 
 Sitemap: https://papyra.app/sitemap-index.xml
 
-# Built with love by developers, with AI assistance.
+# Built with love by an engineer, with AI assistance.
 # How it's made: https://www.lyfie.org/manifesto/#how-its-made

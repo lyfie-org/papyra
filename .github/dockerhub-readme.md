@@ -50,4 +50,4 @@ Every release image is scanned with [Trivy](https://trivy.dev) and [Grype](https
 
 No analytics, no crash reports, no third-party requests. The only call the server makes on its own is a daily look at GitHub for a newer version; it sends nothing about you, and nothing goes to any server of mine. Set `PAPYRA_UPDATE_CHECK_ENABLED=false` to turn it off. What it asks: https://papyra.app/docs/update-check
 
-Built with love by developers, with AI assistance. [How it's made](https://www.lyfie.org/manifesto/#how-its-made)
+Built with love by an engineer, with AI assistance. [How it's made](https://www.lyfie.org/manifesto/#how-its-made)
