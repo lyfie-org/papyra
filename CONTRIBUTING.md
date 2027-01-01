@@ -45,7 +45,7 @@ Not sure it's worth doing? Ask on the issue or on Discord first.
 For anything bigger than a small fix, **open an issue first** so we can agree on
 the approach before you spend an evening on it.
 
-Papyra was largely vibe-coded with AI assistants, so AI-assisted pull requests are
+Papyra is built with AI assistance, so AI-assisted pull requests are
 welcome. The bar is the same either way: you have read the change, run it, and
 tested it.
 

@@ -161,7 +161,9 @@ Stuck? Try [Troubleshooting](https://papyra.app/docs/troubleshooting/), or ask i
 - **Security:** please report privately through [GitHub security advisories](https://github.com/lyfie-org/papyra/security/advisories/new).
 - **Helping out:** bug reports, docs fixes and ideas all count. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to get started.
 
-Papyra is a [Lyfie](https://www.lyfie.org) project, made alongside [luthor](https://www.luthor.fyi), the editor it is built on. It was vibe-coded: designed, tested and steered by a person, with AI coding assistants writing most of the code.
+Papyra is a [Lyfie](https://www.lyfie.org) project, made alongside [luthor](https://www.luthor.fyi), the editor it is built on.
+
+Built with love by developers, with AI assistance. [How it's made](https://www.lyfie.org/manifesto/#how-its-made)
 
 ## Star history
 
