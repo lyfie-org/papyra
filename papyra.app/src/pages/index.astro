@@ -32,11 +32,11 @@ docker compose -f docker-compose.hub.yml up -d
 
 # then open http://localhost:8080`;
 
-const facts: { icon: IconName; text: string }[] = [
+const facts: { icon: IconName; text: string; live?: 'pulls' }[] = [
   { icon: 'file', text: 'Plain Markdown files' },
   { icon: 'shield', text: 'No tracking' },
   pullsLabel
-    ? { icon: 'docker', text: `${pullsLabel} Docker pulls` }
+    ? { icon: 'docker', text: `${pullsLabel} Docker pulls`, live: 'pulls' }
     : { icon: 'box', text: 'One Docker container' },
   { icon: 'heart', text: 'Free and open source' },
 ];
@@ -182,7 +182,7 @@ const homePlans = PLANS.filter((p) => p.home).reverse();
         facts.map((f) => (
           <li>
             <Icon name={f.icon} size={18} />
-            {f.text}
+            <span data-live={f.live}>{f.text}</span>
           </li>
         ))
       }
@@ -431,7 +431,7 @@ const homePlans = PLANS.filter((p) => p.home).reverse();
         <p class="contribute__actions">
           <a class="btn" href={GITHUB_URL} rel="noopener noreferrer">
             <Icon name="star" size={16} />
-            {starLabel}
+            <span data-live="stars">{starLabel}</span>
           </a>
           <a class="btn btn--ghost" href="/contribute/">Contributing guide</a>
         </p>
@@ -490,6 +490,22 @@ const homePlans = PLANS.filter((p) => p.home).reverse();
   </section>
 
 </Base>
+
+<script>
+  import { roundedCount } from '../lib/stats.mjs';
+
+  async function refreshCounts() {
+    const res = await fetch('https://www.lyfie.org/stats.json');
+    if (!res.ok) return;
+    const papyra = (await res.json())?.products?.papyra;
+    const set = (name: string, text: string) =>
+      document.querySelectorAll(`[data-live="${name}"]`).forEach((el) => (el.textContent = text));
+    if (papyra?.dockerPulls >= 1000) set('pulls', `${roundedCount(papyra.dockerPulls)} Docker pulls`);
+    if (papyra?.stars >= 10) set('stars', `Star on GitHub · ${papyra.stars.toLocaleString('en-GB')}`);
+  }
+
+  refreshCounts().catch(() => {});
+</script>
 
 <script>
   // The hero's changing word: type it, hold it, backspace it fast, type the

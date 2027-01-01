@@ -3,7 +3,8 @@
 //
 // Nothing here runs in the browser or on Cloudflare: the site stays fully static
 // (no Pages Functions, no Workers, so no request limits however many people
-// visit), and it still makes no third-party requests from a visitor's browser.
+// visit). The home page then refreshes them from lyfie.org/stats.json, the one
+// request a visitor's browser makes to another Lyfie origin.
 // The numbers refresh whenever the site is rebuilt — on every push, and once a
 // day from the scheduled run in .github/workflows/site-refresh.yml. If an API is slow or
 // rate-limits the build, the number is simply left out.
