@@ -23,7 +23,7 @@ on:
 
 permissions:
   contents: write
-  # Step 7 dispatches site.yml. Pushes made with GITHUB_TOKEN never trigger
+  # Step 7 dispatches site-refresh.yml. Pushes made with GITHUB_TOKEN never trigger
   # other workflows, so the release commit alone would not redeploy the site.
   actions: write
 
@@ -271,7 +271,7 @@ jobs:
       - name: Redeploy site
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run site.yml --ref main
+        run: gh workflow run site-refresh.yml --ref main
 
       # ── 7. Announce it in Discord (skipped quietly if no webhook is set) ────────
       - name: Announce on Discord

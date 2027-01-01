@@ -5,7 +5,7 @@
 // (no Pages Functions, no Workers, so no request limits however many people
 // visit), and it still makes no third-party requests from a visitor's browser.
 // The numbers refresh whenever the site is rebuilt — on every push, and once a
-// day from the scheduled run in .github/workflows/site.yml. If an API is slow or
+// day from the scheduled run in .github/workflows/site-refresh.yml. If an API is slow or
 // rate-limits the build, the number is simply left out.
 
 const cache = new Map();

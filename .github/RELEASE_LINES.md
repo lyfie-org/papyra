@@ -7,7 +7,7 @@ Papyra has two lines, for both the Docker image and the website.
 | Image | `lyfie/papyra:vX.Y.Z`, `:latest` | `lyfie/papyra:dev` |
 | Image workflow | `release.yml` (by hand) | `docker-dev.yml` (by hand) |
 | Website | https://papyra.app | https://dev.papyra.app (noindex) |
-| Site workflow | `site.yml`: push to main, daily, or by hand | `site.yml`: push to `development` (when site or web files change), or by hand |
+| Site deploy | Cloudflare Workers Builds: push to `main`; `site-refresh.yml` daily | Cloudflare Workers Builds: push to `development` |
 | Web clipper | Zips on the GitHub Release, attached by `release.yml` | `clipper-dev.yml` (by hand): zips as a run artifact |
 
 The dev line never writes `latest` or a version tag, and never commits or tags
@@ -19,11 +19,9 @@ in git. Running it has no effect on the next release.
    image, smoke-tests it (boots, `/health`, live collaboration), then pushes
    `dev` for amd64 and arm64. On any other branch the job
    is skipped.
-2. **The dev site deploys itself** whenever you push to `development` and something it
-   is built from changed (`papyra.app/**`, `papyra.web/**` and the other paths listed in
-   `site.yml`). To redeploy without a change: **Actions → Site Release → Run workflow**, branch
-   `development`. It builds with `PUBLIC_SITE_CHANNEL=dev` and deploys to the `development`
-   branch of the Cloudflare Pages project `papyra`, which `dev.papyra.app` serves.
+2. **The dev site deploys itself** when you push to `development`: Cloudflare builds it for the
+   Worker `papyra-dev`, which serves `dev.papyra.app`. To redeploy without a change, retry the
+   last build in the Cloudflare dashboard.
 3. Run the dev image:
 
    ```bash
@@ -87,7 +85,7 @@ Every build names itself exactly, in the sidebar, Settings → About and error r
 |---|---|
 | Release (`release.yml`) | `v1.1.0` (the `VERSION` file, bumped before the final image build) |
 | Dev Release (`docker-dev.yml`) | `v1.0.0-dev.abc1234`: the last release plus the commit it was built from |
-| Dev site demo (`site.yml` on `development`) | the same `-dev.<shortsha>` form |
+| Dev site demo (`cf-build.sh` on `development`) | the same `-dev.<shortsha>` form |
 | Local `pnpm dev` | `dev build` |
 
 The pipeline passes `PAPYRA_BUILD_VERSION` (a Docker build arg for the image, an env var for
@@ -95,7 +93,7 @@ the demo); `papyra.web/vite.config.ts` bakes it into the bundle and `/version.js
 back to `VERSION` when it is unset. An open tab compares the two strings, so a newer dev image
 asks for a reload just as a new release does.
 
-Pushing to `development` redeploys the dev site (if site or web files changed) but does
+Pushing to `development` redeploys the dev site but does
 not build an image: `docker-dev.yml` still runs only when you start it. CI (`ci.yml`)
 still runs on every push.
 
@@ -120,16 +118,17 @@ is production.
 
 Code: `IS_DEV_SITE` in `papyra.app/src/data/site.ts`, `Base.astro`,
 `components/DevBanner.astro`, `scripts/channel.mjs`, and `astro.config.mjs`
-(sitemap). `site.yml` checks the noindex markers before it deploys a dev build.
+(sitemap). `papyra.app/scripts/cf-build.sh` checks the noindex markers before a dev build deploys.
 
 ## One-time setup
 
-- **DNS / Pages**: in Cloudflare Pages, open project `papyra`, go to
-  **Custom domains**, and add `dev.papyra.app`. Then, in the papyra.app DNS
-  zone, set the `dev` CNAME to `development.papyra.pages.dev` instead of
-  `papyra.pages.dev`. That ties the domain to the `development` branch rather
-  than to production.
-- **Secrets**: none new. The workflows reuse `DOCKERHUB_USERNAME`,
-  `DOCKERHUB_TOKEN`, `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+- **Cloudflare**: two Workers connected to this repository, both with root directory
+  `papyra.app` and build command `bash scripts/cf-build.sh`.
+  - `papyra`: branch `main`, deploy command `npx wrangler deploy`, domains `papyra.app` and
+    `www.papyra.app`.
+  - `papyra-dev`: branch `development`, deploy command `npx wrangler deploy --name papyra-dev`,
+    domain `dev.papyra.app`.
+- **Secrets**: `CLOUDFLARE_DEPLOY_HOOK`, the deploy hook of `papyra` for `main`, used by
+  `site-refresh.yml`. `release.yml` also needs `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`.
 - **Docker Hub**: nothing to set up. The `dev` tag appears on the first push and
   is overwritten by each later one, so nothing piles up.

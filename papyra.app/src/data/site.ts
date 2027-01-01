@@ -8,7 +8,7 @@ export const DOCKER_HUB_URL = 'https://hub.docker.com/r/lyfie/papyra';
 export const DISCORD_URL = 'https://discord.gg/KQNsjGAUUz';
 /**
  * Which line this build is: the production site (papyra.app, from main) or the
- * dev preview (dev.papyra.app, from development). Set by .github/workflows/site.yml;
+ * dev preview (dev.papyra.app, from development). Set by papyra.app/scripts/cf-build.sh;
  * unset locally, so a plain `pnpm run build` is always production.
  */
 export const IS_DEV_SITE = import.meta.env.PUBLIC_SITE_CHANNEL === 'dev';
